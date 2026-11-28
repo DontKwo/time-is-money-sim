@@ -1,0 +1,103 @@
+start: 2026-01-01
+days: 2190
+seed: 42
+
+accounts:
+  checking:
+    kind: checking
+    balance: 12000.0
+  hysa:
+    kind: hysa
+    balance: 65000.0
+    annual_growth_rate: 0.043
+    interest_posting: monthly
+  brokerage:
+    kind: investment
+    balance: 180000.0
+    expected_return: 0.075
+    volatility: 0.14
+    dividend_yield: 0.018
+    drip: true
+  traditional_401k:
+    kind: traditional_401k
+    balance: 320000.0
+    annual_growth_rate: 0.07
+  traditional_ira:
+    kind: traditional_ira
+    balance: 80000.0
+    annual_growth_rate: 0.07
+  roth_ira:
+    kind: roth_ira
+    balance: 55000.0
+    annual_growth_rate: 0.075
+  roth_401k:
+    kind: roth_401k
+    balance: 40000.0
+    annual_growth_rate: 0.075
+
+taxes:
+  enabled: true
+  filing_status: single
+  april_true_up: true
+  settlement_account: checking
+
+flows:
+  - name: "Housing and HOA"
+    type: expense
+    from: checking
+    category: housing
+    annual_escalation_rate: 0.025
+    schedule:
+      monthly: 1
+    amount:
+      fixed: 1850.0
+
+  - name: "Living and ACA Healthcare"
+    type: expense
+    from: checking
+    category: living
+    annual_escalation_rate: 0.03
+    schedule:
+      monthly: 15
+    amount:
+      fixed: 1600.0
+
+policies:
+  - name: "Checking Liquidity Guard"
+    kind: shortfall_cover
+    enabled: true
+    priority: 1
+    to_account: checking
+    from_accounts: [hysa, brokerage]
+    minimum_balance: 2500.0
+
+  - name: "Annual Roth Conversion Rung"
+    kind: roth_conversion_ladder
+    enabled: true
+    priority: 20
+    schedule:
+      yearly:
+        month: 1
+        day: 15
+    from_account: traditional_401k
+    to_account: roth_ira
+    conversion_amount: 45000.0
+    seasoning_years: 5
+
+  - name: "Taxable and HYSA Bridge Drawdown"
+    kind: retirement_drawdown
+    enabled: true
+    priority: 30
+    schedule:
+      monthly: 25
+    to_account: checking
+    target_checking_balance: 8500.0
+    withdrawal_order: [hysa, brokerage, roth_ira]
+
+goals:
+  - name: "Maintain Financial Independence"
+    kind: financial_independence
+    swr: 0.04
+  - name: "Grow Total Net Worth to 950k"
+    kind: net_worth
+    target_amount: 950000.0

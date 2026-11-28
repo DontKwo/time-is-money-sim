@@ -1,0 +1,126 @@
+start: 2026-01-01
+days: 1825
+seed: 42
+
+accounts:
+  checking:
+    kind: checking
+    balance: 7000.0
+  hysa:
+    kind: hysa
+    balance: 52000.0
+    annual_growth_rate: 0.044
+    interest_posting: monthly
+  cd_ladder:
+    kind: cd
+    balance: 25000.0
+    annual_growth_rate: 0.048
+    cd_maturity_date: 2028-06-15
+  traditional_401k:
+    kind: traditional_401k
+    balance: 65000.0
+    annual_growth_rate: 0.075
+  brokerage:
+    kind: investment
+    balance: 30000.0
+    expected_return: 0.075
+    volatility: 0.14
+    dividend_yield: 0.015
+    drip: true
+
+paychecks:
+  - name: "Household Income"
+    enabled: true
+    schedule:
+      biweekly: fri
+      anchor: 2026-01-02
+    annual_salary: 118000.0
+    annual_raise_pct: 0.03
+    raise_month: 1
+    raise_day: 1
+    retirement_401k:
+      enabled: true
+      traditional_pct: 0.08
+      employer_match:
+        enabled: true
+        match_rate: 1.0
+        up_to_pct: 0.04
+        to_account: traditional_401k
+    tags: [salary, payday]
+
+flows:
+  - name: "Rent"
+    type: expense
+    from: checking
+    category: housing
+    annual_escalation_rate: 0.03
+    schedule:
+      monthly: 1
+    amount:
+      fixed: 2100.0
+
+  - name: "House Fund Savings"
+    type: transfer
+    from: checking
+    to: hysa
+    schedule:
+      monthly: 5
+    amount:
+      fixed: 1200.0
+
+  - name: "Living Expenses"
+    type: expense
+    from: checking
+    category: living
+    schedule:
+      monthly: 15
+    amount:
+      fixed: 1650.0
+
+policies:
+  - name: "HYSA Liquidity Guard"
+    kind: shortfall_cover
+    enabled: true
+    priority: 1
+    to_account: checking
+    from_accounts: [hysa, brokerage]
+    minimum_balance: 2000.0
+
+  - name: "Payday Down Payment Skim"
+    kind: payday_skim
+    enabled: true
+    priority: 25
+    from_account: checking
+    to_account: hysa
+    pct_of_inflow: 0.10
+
+events:
+  - name: "Purchase Home with 20pct Down"
+    date: 2028-07-01
+    disable_flows: ["Rent", "House Fund Savings"]
+    one_time_flow:
+      name: "Home Down Payment and Closing Costs"
+      type: expense
+      from_account: hysa
+      amount:
+        fixed: 85000.0
+      category: housing
+    open_account:
+      home_mortgage:
+        kind: mortgage
+        principal: 360000.0
+        apr: 0.0625
+        term_months: 360
+        payment_day: 1
+        payment_from_account: checking
+        asset_value: 450000.0
+        asset_appreciation_rate: 0.035
+        property_tax_annual_pct: 0.0115
+        home_insurance_annual: 1600.0
+        pmi_annual_pct: 0.0055
+        pmi_drop_ltv: 0.78
+
+goals:
+  - name: "Reach 350k Total Net Worth"
+    kind: net_worth
+    target_amount: 350000.0

@@ -1,0 +1,131 @@
+start: 2026-01-01
+days: 1095
+seed: 42
+
+accounts:
+  checking:
+    kind: checking
+    balance: 2400.0
+  hysa:
+    kind: hysa
+    balance: 4500.0
+    annual_growth_rate: 0.0425
+    interest_posting: monthly
+  traditional_401k:
+    kind: traditional_401k
+    balance: 1500.0
+    annual_growth_rate: 0.075
+  credit_card:
+    kind: credit_card
+    principal: 3200.0
+    apr: 0.2199
+    statement_day: 25
+    due_day: 20
+    min_payment_pct: 0.025
+    min_payment_floor: 35.0
+    autopay:
+      enabled: true
+      from_account: checking
+      mode: minimum_due
+  auto_loan:
+    kind: auto_loan
+    principal: 11500.0
+    apr: 0.062
+    term_months: 48
+    payment_day: 5
+    payment_from_account: checking
+  student_loan:
+    kind: student_loan
+    principal: 26000.0
+    apr: 0.058
+    term_months: 120
+    payment_day: 15
+    payment_from_account: checking
+
+paychecks:
+  - name: "New Grad Salary"
+    enabled: true
+    schedule:
+      biweekly: fri
+      anchor: 2026-01-02
+    annual_salary: 78000.0
+    annual_raise_pct: 0.03
+    raise_month: 7
+    raise_day: 1
+    retirement_401k:
+      enabled: true
+      traditional_pct: 0.05
+      employer_match:
+        enabled: true
+        match_rate: 1.0
+        up_to_pct: 0.04
+        to_account: traditional_401k
+    tags: [salary, payday]
+
+flows:
+  - name: "Shared Apartment Rent"
+    type: expense
+    from: checking
+    category: housing
+    schedule:
+      monthly: 1
+    amount:
+      fixed: 1450.0
+
+  - name: "Utilities and Internet"
+    type: expense
+    from: checking
+    category: housing
+    schedule:
+      monthly: 10
+    amount:
+      fixed: 160.0
+
+  - name: "Groceries and Living"
+    type: expense
+    from: checking
+    category: living
+    schedule:
+      weekly: sat
+    amount:
+      fixed: 195.0
+
+policies:
+  - name: "Cover Checking from HYSA"
+    kind: shortfall_cover
+    enabled: true
+    priority: 1
+    to_account: checking
+    from_accounts: [hysa]
+    minimum_balance: 500.0
+
+  - name: "Avalanche Debt Payoff"
+    kind: debt_payoff
+    enabled: true
+    priority: 20
+    schedule:
+      monthly: 26
+    from_account: checking
+    keep_checking_buffer: 1200.0
+    strategy: avalanche
+    target_accounts: [credit_card, auto_loan, student_loan]
+    total_monthly_budget: 1200.0
+    extra_payment: 350.0
+
+  - name: "Build Starter Emergency Fund"
+    kind: emergency_fund_target
+    enabled: true
+    priority: 40
+    schedule:
+      monthly: 28
+    from_account: checking
+    to_account: hysa
+    keep_checking_buffer: 1500.0
+    target_balance: 10000.0
+
+goals:
+  - name: "Eliminate Credit Card and Auto Debt"
+    kind: net_worth
+    target_amount: 15000.0
+  - name: "Full Debt Freedom"
+    kind: debt_free

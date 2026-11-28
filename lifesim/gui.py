@@ -8,6 +8,7 @@ from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ import webbrowser
 
 import yaml
 
+from lifesim.analysis import monthly_rollup_df
 from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.config import ScenarioModel, load_scenario
 from lifesim.engine import run
@@ -95,6 +97,42 @@ def encode_png_data_url(image_path: Path) -> str:
     return f"data:image/png;base64,{encoded}"
 
 
+def _safe_float(raw_value: Any) -> float:
+    """Convert numeric value to finite rounded float for JSON chart payloads."""
+    if raw_value is None:
+        return 0.0
+    try:
+        numeric = float(raw_value)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(numeric):
+        return 0.0
+    return round(numeric, 2)
+
+
+def _downsample_indices(total: int, max_points: int = 300) -> list[int]:
+    """Return up to max_points ascending indices always including the final index."""
+    if total <= 0:
+        return []
+    if total <= max_points:
+        return list(range(total))
+    raw = [int(round(step * (total - 1) / (max_points - 1))) for step in range(max_points)]
+    deduped = sorted(set(raw))
+    if deduped[-1] != total - 1:
+        deduped[-1] = total - 1
+    return deduped
+
+
+def _format_scenario_label(filename: str) -> str:
+    """Strip bundled prefix and format scenario stem for UI display."""
+    stem = Path(filename).stem
+    for prefix in ("example_", "template_"):
+        if stem.startswith(prefix):
+            stem = stem[len(prefix):]
+            break
+    return stem.replace("_", " ").title()
+
+
 def list_available_scenarios(base_dir: Path) -> list[dict[str, object]]:
     """List bundled YAML scenario templates with day horizons."""
     scenarios_dir = base_dir / "scenarios"
@@ -102,7 +140,7 @@ def list_available_scenarios(base_dir: Path) -> list[dict[str, object]]:
     if not scenarios_dir.is_dir():
         return items
     for yaml_path in sorted(scenarios_dir.glob("*.yaml")):
-        label = yaml_path.stem.replace("example_", "").replace("_", " ").title()
+        label = _format_scenario_label(yaml_path.name)
         days_val = 365
         try:
             loaded = load_scenario(str(yaml_path))
@@ -208,6 +246,44 @@ def _build_simulation_result(scenario: ScenarioModel, label: str) -> dict[str, A
                 "balance": float(rec.get("balance", 0.0)),
             })
 
+    daily_df = ledger.daily_df()
+    summary_cols = {"date", "total_net_worth", "liquid_net_worth", "vested_net_worth", "total_assets", "total_debt"}
+    if not daily_df.empty:
+        sampled_idxs = _downsample_indices(len(daily_df), 300)
+        sampled_daily = daily_df.iloc[sampled_idxs]
+        sampled_dates = [str(date_entry) for date_entry in sampled_daily["date"].tolist()]
+        account_cols = [str(col) for col in daily_df.columns if str(col) not in summary_cols]
+        balances_data = {
+            "dates": sampled_dates,
+            "series": [
+                {"name": col, "values": [_safe_float(cell_val) for cell_val in sampled_daily[col].tolist()]}
+                for col in account_cols
+            ],
+        }
+        networth_data = {
+            "dates": sampled_dates,
+            "total_net_worth": [_safe_float(cell_val) for cell_val in sampled_daily["total_net_worth"].tolist()],
+            "liquid_net_worth": [_safe_float(cell_val) for cell_val in sampled_daily["liquid_net_worth"].tolist()],
+            "total_assets": [_safe_float(cell_val) for cell_val in sampled_daily["total_assets"].tolist()],
+            "total_debt": [_safe_float(cell_val) for cell_val in sampled_daily["total_debt"].tolist()],
+        }
+    else:
+        balances_data = {"dates": [], "series": []}
+        networth_data = {"dates": [], "total_net_worth": [], "liquid_net_worth": [], "total_assets": [], "total_debt": []}
+
+    cashflow_df = monthly_rollup_df(ledger)
+    if not cashflow_df.empty:
+        cf_idxs = _downsample_indices(len(cashflow_df), 120)
+        sampled_cf = cashflow_df.iloc[cf_idxs]
+        cashflow_data = {
+            "months": [str(month_entry) for month_entry in sampled_cf["month"].tolist()],
+            "income": [_safe_float(cell_val) for cell_val in sampled_cf["income"].tolist()],
+            "expenses": [_safe_float(cell_val) for cell_val in sampled_cf["expenses"].tolist()],
+            "net_cashflow": [_safe_float(cell_val) for cell_val in sampled_cf["net_cashflow"].tolist()],
+        }
+    else:
+        cashflow_data = {"months": [], "income": [], "expenses": [], "net_cashflow": []}
+
     clean_dict, clean_yaml = _scenario_to_json_yaml(scenario)
     return {
         "ok": True,
@@ -220,6 +296,11 @@ def _build_simulation_result(scenario: ScenarioModel, label: str) -> dict[str, A
             "goalsMet": f"{achieved_count} / {total_goals}",
         },
         "charts": charts,
+        "chartData": {
+            "balances": balances_data,
+            "networth": networth_data,
+            "cashflow": cashflow_data,
+        },
         "ledger": rows,
         "csv": csv_text,
         "config": clean_dict,
@@ -266,11 +347,26 @@ def execute_monte_carlo_payload(
         mc_img = Path(tmp_dir) / "mc_fan.png"
         plot_monte_carlo_fan(mc_result, str(mc_img))
         chart_uri = encode_png_data_url(mc_img)
+    mc_idxs = _downsample_indices(len(mc_result.dates), 300)
+    pct = mc_result.net_worth_percentiles
+    mc_chart_data = {
+        "kind": "montecarlo",
+        "dates": [str(mc_result.dates[idx]) for idx in mc_idxs],
+        "p10": [_safe_float(pct["p10"][idx]) for idx in mc_idxs],
+        "p25": [_safe_float(pct["p25"][idx]) for idx in mc_idxs],
+        "p50": [_safe_float(pct["p50"][idx]) for idx in mc_idxs],
+        "p75": [_safe_float(pct["p75"][idx]) for idx in mc_idxs],
+        "p90": [_safe_float(pct["p90"][idx]) for idx in mc_idxs],
+        "probOverdrawn": float(mc_result.prob_ever_overdrawn),
+        "probNegativeEnding": float(mc_result.prob_negative_ending_net_worth),
+        "numRuns": int(mc_result.num_runs),
+    }
     return {
         "ok": True,
         "message": f"Completed {mc_result.num_runs} Monte Carlo trials for {label}.",
         "defaultChart": "analytics",
         "charts": {"analytics": chart_uri},
+        "chartData": {"analytics": mc_chart_data},
     }
 
 
@@ -301,11 +397,27 @@ def execute_sensitivity_payload(
             "message": f"No sweepable levers configured in {label} for tornado sensitivity.",
             "defaultChart": "balances",
         }
+    bars: list[dict[str, object]] = []
+    for rec in sens_result.table.to_dict(orient="records"):
+        bars.append({
+            "lever": str(rec.get("lever", "")),
+            "category": str(rec.get("category", "")),
+            "low": _safe_float(rec.get("low_ending_nw", 0.0)),
+            "high": _safe_float(rec.get("high_ending_nw", 0.0)),
+            "spread": _safe_float(rec.get("spread", 0.0)),
+        })
     return {
         "ok": True,
         "message": f"Completed sensitivity sweep for {label}.",
         "defaultChart": "analytics",
         "charts": {"analytics": chart_uri},
+        "chartData": {
+            "analytics": {
+                "kind": "tornado",
+                "baseline": _safe_float(sens_result.baseline_ending_nw),
+                "bars": bars,
+            }
+        },
     }
 
 
@@ -326,7 +438,7 @@ def execute_compare_payload(base_dir: Path, payload: dict[str, Any]) -> dict[str
             if not scenario_path.is_file():
                 continue
             overrides = [f"days={days_override}"] if days_override is not None else None
-            label = safe_name.replace(".yaml", "").replace("example_", "").replace("_", " ").title()
+            label = _format_scenario_label(safe_name)
             named_scenarios[label] = load_scenario(str(scenario_path), overrides=overrides)
 
         custom_cfg = payload.get("customConfig")
@@ -356,11 +468,27 @@ def execute_compare_payload(base_dir: Path, payload: dict[str, Any]) -> dict[str
                 "lowestChecking": float(rec.get("lowest_checking", 0.0)),
                 "fiDate": str(rec.get("fi_date", "Not Reached")),
             })
+        all_dates = sorted({dt for series in comp_result.daily_net_worths.values() for dt in series.index})
+        comp_idxs = _downsample_indices(len(all_dates), 300)
+        sampled_comp_dates = [all_dates[idx] for idx in comp_idxs]
+        comp_series: list[dict[str, object]] = []
+        for scen_label, series in comp_result.daily_net_worths.items():
+            vals: list[float | None] = []
+            for dt in sampled_comp_dates:
+                raw_val = series.get(dt)
+                vals.append(_safe_float(raw_val) if raw_val is not None else None)
+            comp_series.append({"name": str(scen_label), "values": vals})
         return {
             "ok": True,
             "message": f"Compared {len(named_scenarios)} scenarios.",
             "defaultChart": "comparison",
             "charts": {"comparison": chart_uri},
+            "chartData": {
+                "comparison": {
+                    "dates": [str(dt) for dt in sampled_comp_dates],
+                    "series": comp_series,
+                }
+            },
             "table": table_rows,
         }
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
@@ -421,6 +549,13 @@ class GuiHandler(BaseHTTPRequestHandler):
             if icon_file.is_file():
                 self._send_bytes(HTTPStatus.OK, "image/png", icon_file.read_bytes())
                 return
+        if req_path == "/favicon.ico":
+            ico_file = self.base_dir / "assets" / "icon.ico"
+            if ico_file.is_file():
+                self._send_bytes(HTTPStatus.OK, "image/x-icon", ico_file.read_bytes())
+                return
+            self._send_bytes(HTTPStatus.NO_CONTENT, "image/x-icon", b"")
+            return
         rel = "index.html" if req_path in ("", "/") else req_path.lstrip("/")
         candidate = (self.static_dir / rel).resolve()
         if not str(candidate).startswith(str(self.static_dir.resolve())) or not candidate.is_file():

@@ -1,0 +1,117 @@
+start: 2026-01-01
+days: 2555
+seed: 42
+
+accounts:
+  checking:
+    kind: checking
+    balance: 8000.0
+  hysa:
+    kind: hysa
+    balance: 22000.0
+    annual_growth_rate: 0.043
+    interest_posting: monthly
+  brokerage:
+    kind: investment
+    balance: 95000.0
+    expected_return: 0.08
+    volatility: 0.15
+    dividend_yield: 0.015
+    drip: true
+  traditional_401k:
+    kind: traditional_401k
+    balance: 145000.0
+    annual_growth_rate: 0.075
+    volatility: 0.15
+  roth_ira:
+    kind: roth_ira
+    balance: 42000.0
+    annual_growth_rate: 0.08
+    volatility: 0.16
+    annual_contribution_limit: 7000.0
+  hsa:
+    kind: hsa
+    balance: 11000.0
+    annual_growth_rate: 0.065
+
+paychecks:
+  - name: "Mid-Career Salary"
+    enabled: true
+    schedule:
+      biweekly: fri
+      anchor: 2026-01-02
+    annual_salary: 125000.0
+    annual_raise_pct: 0.035
+    raise_month: 3
+    raise_day: 1
+    retirement_401k:
+      enabled: true
+      traditional_pct: 0.12
+      employer_match:
+        enabled: true
+        match_rate: 1.0
+        up_to_pct: 0.05
+        annual_true_up: true
+        to_account: traditional_401k
+    hsa:
+      enabled: true
+      to_account: hsa
+      employee_per_period: 140.0
+      employer_annual_seed: 500.0
+      annual_limit: 4300.0
+    tags: [salary, payday]
+
+flows:
+  - name: "Housing Rent"
+    type: expense
+    from: checking
+    category: housing
+    schedule:
+      monthly: 1
+    amount:
+      fixed: 2200.0
+
+  - name: "Living Expenses"
+    type: expense
+    from: checking
+    category: living
+    schedule:
+      monthly: 15
+    amount:
+      fixed: 1750.0
+
+policies:
+  - name: "Shortfall Protection"
+    kind: shortfall_cover
+    enabled: true
+    priority: 1
+    to_account: checking
+    from_accounts: [hysa]
+    minimum_balance: 1500.0
+
+  - name: "Invest Monthly Surplus"
+    kind: excess_sweep
+    enabled: true
+    priority: 40
+    schedule:
+      monthly: "last"
+    from_account: checking
+    threshold: 9500.0
+    keep_buffer: 6500.0
+    allocations:
+      - to_account: roth_ira
+        weight: 0.4
+        respect_annual_limit: true
+        overflow_to_account: brokerage
+      - to_account: brokerage
+        weight: 0.6
+
+goals:
+  - name: "Reach Coast FIRE Target"
+    kind: coast_fire
+    retirement_age_years_away: 18.0
+    real_return_assumption: 0.05
+    swr: 0.04
+  - name: "Reach 650k Net Worth"
+    kind: net_worth
+    target_amount: 650000.0

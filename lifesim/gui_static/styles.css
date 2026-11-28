@@ -12,6 +12,14 @@
   --accent-hover: #15803d;
   --accent-text: #ffffff;
   --focus-ring: #4ade80;
+  --chart-grid: #223659;
+  --chart-danger: #f87171;
+  --chart-series-1: #4ade80;
+  --chart-series-2: #38bdf8;
+  --chart-series-3: #fbbf24;
+  --chart-series-4: #c084fc;
+  --chart-series-5: #f472b6;
+  --chart-series-6: #2dd4bf;
 }
 
 :root[data-theme="light"] {
@@ -28,10 +36,22 @@
   --accent-hover: #166534;
   --accent-text: #ffffff;
   --focus-ring: #15803d;
+  --chart-grid: #e2e8f0;
+  --chart-danger: #dc2626;
+  --chart-series-1: #15803d;
+  --chart-series-2: #0284c7;
+  --chart-series-3: #d97706;
+  --chart-series-4: #7e22ce;
+  --chart-series-5: #be185d;
+  --chart-series-6: #0f766e;
 }
 
 * {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 body {
@@ -155,6 +175,7 @@ select:focus-visible {
 
 .kpi-card,
 .card {
+  min-width: 0;
   background-color: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -227,6 +248,7 @@ td {
 }
 
 .workspace-panel {
+  min-width: 0;
   display: grid;
   gap: 16px;
 }
@@ -277,4 +299,122 @@ td {
   gap: 8px;
   min-height: 44px;
   cursor: pointer;
+}
+
+.svg-chart-host {
+  width: 100%;
+  display: grid;
+  gap: 10px;
+}
+
+.svg-chart-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.svg-chart-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.svg-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.svg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.svg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.svg-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.svg-legend-btn.is-muted {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.svg-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.svg-chart-wrap {
+  display: grid;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-card);
+}
+
+.svg-chart-svg {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 410px;
+}
+
+.svg-tooltip {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
+  margin: 10px;
+  z-index: 4;
+  max-width: 280px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.svg-tooltip-title {
+  font-weight: 700;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+}
+
+.svg-tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-secondary);
 }

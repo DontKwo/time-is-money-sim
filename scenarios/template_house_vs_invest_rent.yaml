@@ -1,0 +1,127 @@
+start: 2026-01-01
+days: 1825
+seed: 42
+
+accounts:
+  checking:
+    kind: checking
+    balance: 7000.0
+  hysa:
+    kind: hysa
+    balance: 52000.0
+    annual_growth_rate: 0.044
+    interest_posting: monthly
+  cd_ladder:
+    kind: cd
+    balance: 25000.0
+    annual_growth_rate: 0.048
+    cd_maturity_date: 2028-06-15
+  traditional_401k:
+    kind: traditional_401k
+    balance: 65000.0
+    annual_growth_rate: 0.075
+  brokerage:
+    kind: investment
+    balance: 30000.0
+    expected_return: 0.08
+    volatility: 0.15
+    dividend_yield: 0.015
+    drip: true
+
+paychecks:
+  - name: "Household Income"
+    enabled: true
+    schedule:
+      biweekly: fri
+      anchor: 2026-01-02
+    annual_salary: 118000.0
+    annual_raise_pct: 0.03
+    raise_month: 1
+    raise_day: 1
+    retirement_401k:
+      enabled: true
+      traditional_pct: 0.08
+      employer_match:
+        enabled: true
+        match_rate: 1.0
+        up_to_pct: 0.04
+        to_account: traditional_401k
+    tags: [salary, payday]
+
+flows:
+  - name: "Rent"
+    type: expense
+    from: checking
+    category: housing
+    annual_escalation_rate: 0.03
+    schedule:
+      monthly: 1
+    amount:
+      fixed: 2100.0
+
+  - name: "Invest Housing Difference"
+    type: transfer
+    from: checking
+    to: brokerage
+    schedule:
+      monthly: 5
+    amount:
+      fixed: 1200.0
+
+  - name: "Living Expenses"
+    type: expense
+    from: checking
+    category: living
+    schedule:
+      monthly: 15
+    amount:
+      fixed: 1650.0
+
+policies:
+  - name: "HYSA Liquidity Guard"
+    kind: shortfall_cover
+    enabled: true
+    priority: 1
+    to_account: checking
+    from_accounts: [hysa, brokerage]
+    minimum_balance: 2000.0
+
+  - name: "Payday Brokerage Sweep"
+    kind: payday_skim
+    enabled: true
+    priority: 25
+    from_account: checking
+    to_account: brokerage
+    pct_of_inflow: 0.10
+
+  - name: "Month-End Excess Invest"
+    kind: excess_sweep
+    enabled: true
+    priority: 50
+    schedule:
+      monthly: "last"
+    from_account: checking
+    threshold: 9000.0
+    keep_buffer: 6000.0
+    allocations:
+      - to_account: brokerage
+        weight: 1.0
+
+events:
+  - name: "Deploy House Fund into Index Brokerage"
+    date: 2028-07-01
+    one_time_flow:
+      name: "Lump Sum Investment Transfer"
+      type: transfer
+      from_account: hysa
+      to_account: brokerage
+      amount:
+        fixed: 65000.0
+
+goals:
+  - name: "Reach 350k Total Net Worth"
+    kind: net_worth
+    target_amount: 350000.0
+  - name: "Reach 280k Liquid Net Worth"
+    kind: liquid_net_worth
+    target_amount: 280000.0
