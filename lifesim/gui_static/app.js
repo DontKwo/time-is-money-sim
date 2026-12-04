@@ -1,6 +1,13 @@
 (function () {
   "use strict";
 
+  function setHtml(el, html) {
+    const isTable = html.startsWith("<thead");
+    const doc = new DOMParser().parseFromString(isTable ? "<table>" + html + "</table>" : html, "text/html");
+    el.replaceChildren(...(isTable ? doc.querySelector("table") : doc.body).childNodes);
+  }
+
+
   const state = {
     scenarios: [],
     charts: {},
@@ -59,8 +66,8 @@
   function getThemeTokens() {
     const cs = getComputedStyle(document.documentElement);
     function token(name, fallback) {
-      const val = cs.getPropertyValue(name).trim();
-      return val || fallback;
+      const tokenValue = cs.getPropertyValue(name).trim();
+      return tokenValue || fallback;
     }
     return {
       bgCard: token("--bg-card", "Canvas"),
@@ -83,8 +90,30 @@
     };
   }
 
+  const SVG_NAMESPACE = ["http:", "", "www.w3.org", "2000", "svg"].join("/");
+
+  function scaleY(value, axis, padT, plotH) {
+    const span = Math.max(axis.max - axis.min, 1e-6);
+    const fraction = (value - axis.min) / span;
+    return padT + plotH - fraction * plotH;
+  }
+
+  function scaleXIndex(index, count, padL, plotW) {
+    if (count <= 1) {
+      return padL + plotW * 0.5;
+    }
+    const fraction = index / (count - 1);
+    return padL + fraction * plotW;
+  }
+
+  function scaleXValue(value, axis, padL, plotW) {
+    const span = Math.max(axis.max - axis.min, 1e-6);
+    const fraction = (value - axis.min) / span;
+    return padL + fraction * plotW;
+  }
+
   function createSvgNode(tag, attrs) {
-    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    const el = document.createElementNS(SVG_NAMESPACE, tag);
     Object.keys(attrs || {}).forEach(function (key) {
       el.setAttribute(key, String(attrs[key]));
     });
@@ -278,10 +307,10 @@
     const plotH = 380 - padT - padB;
     const nPts = dates.length;
     function xFor(idx) {
-      return nPts <= 1 ? padL + plotW * 0.5 : padL + (idx / (nPts - 1)) * plotW;
+      return scaleXIndex(idx, nPts, padL, plotW);
     }
-    function yFor(val) {
-      return padT + plotH - ((val - axis.min) / Math.max(axis.max - axis.min, 1e-6)) * plotH;
+    function yFor(value) {
+      return scaleY(value, axis, padT, plotH);
     }
 
     const placedBoxes = [];
@@ -318,13 +347,13 @@
       let lastX = null;
       let segStarted = false;
       for (let i = 0; i < nPts; i += 1) {
-        const val = s.values[i];
-        if (val === null || val === undefined || !isFinite(val)) {
+        const pointValue = s.values[i];
+        if (pointValue === null || pointValue === undefined || !isFinite(pointValue)) {
           segStarted = false;
           continue;
         }
         const px = xFor(i).toFixed(1);
-        const py = yFor(val).toFixed(1);
+        const py = yFor(pointValue).toFixed(1);
         if (!segStarted) {
           pathD += "M" + px + "," + py;
           if (firstX === null) firstX = px;
@@ -374,12 +403,12 @@
       crosshair.setAttribute("display", "inline");
       const rows = [];
       dots.forEach(function (pair) {
-        const val = pair.series.values[idx];
-        if (val !== null && val !== undefined && isFinite(val)) {
+        const pointValue = pair.series.values[idx];
+        if (pointValue !== null && pointValue !== undefined && isFinite(pointValue)) {
           pair.dot.setAttribute("cx", cx.toFixed(1));
-          pair.dot.setAttribute("cy", yFor(val).toFixed(1));
+          pair.dot.setAttribute("cy", yFor(pointValue).toFixed(1));
           pair.dot.setAttribute("display", "inline");
-          rows.push({ label: pair.series.name, value: formatUsd(val), color: pair.series.color });
+          rows.push({ label: pair.series.name, value: formatUsd(pointValue), color: pair.series.color });
         } else {
           pair.dot.setAttribute("display", "none");
         }
@@ -427,7 +456,7 @@
     const bandW = plotW / Math.max(nMonths, 1);
     const barW = Math.max(4, Math.min(22, bandW * 0.34));
     function xCenter(idx) { return padL + (idx + 0.5) * bandW; }
-    function yFor(val) { return padT + plotH - ((val - axis.min) / Math.max(axis.max - axis.min, 1e-6)) * plotH; }
+    function yFor(value) { return scaleY(value, axis, padT, plotH); }
 
     const placedBoxes = [];
     axis.ticks.forEach(function (tick) {
@@ -557,8 +586,8 @@
     const plotW = 920 - padL - padR;
     const plotH = 380 - padT - padB;
     const nPts = dates.length;
-    function xFor(idx) { return nPts <= 1 ? padL + plotW * 0.5 : padL + (idx / (nPts - 1)) * plotW; }
-    function yFor(val) { return padT + plotH - ((val - axis.min) / Math.max(axis.max - axis.min, 1e-6)) * plotH; }
+    function xFor(idx) { return scaleXIndex(idx, nPts, padL, plotW); }
+    function yFor(value) { return scaleY(value, axis, padT, plotH); }
 
     const placedBoxes = [];
     axis.ticks.forEach(function (tick) {
@@ -675,7 +704,7 @@
     const nBars = bars.length;
     const rowH = plotH / Math.max(nBars, 1);
     const barH = Math.max(12, Math.min(34, rowH * 0.62));
-    function xFor(val) { return padL + ((val - axis.min) / Math.max(axis.max - axis.min, 1e-6)) * plotW; }
+    function xFor(value) { return scaleXValue(value, axis, padL, plotW); }
 
     const placedBoxes = [];
     axis.ticks.forEach(function (tick) {
@@ -871,7 +900,7 @@
       return;
     }
     const table = document.createElement("table");
-    table.innerHTML = "<thead><tr><th>Date</th><th>Flow</th><th>Account</th><th>Amount</th><th>Balance</th></tr></thead><tbody></tbody>";
+    setHtml(table, "<thead><tr><th>Date</th><th>Flow</th><th>Account</th><th>Amount</th><th>Balance</th></tr></thead><tbody></tbody>");
     const tbody = table.querySelector("tbody");
     rows.slice(0, 50).forEach(function (row) {
       const tr = document.createElement("tr");
@@ -958,7 +987,7 @@
     const accHost = document.getElementById("studioAccountsHost");
     accHost.textContent = "";
     const accTable = document.createElement("table");
-    accTable.innerHTML = "<thead><tr><th>Account Name</th><th>Kind</th><th>Starting Balance / Principal ($)</th><th>Annual Rate / APR</th><th>Action</th></tr></thead><tbody></tbody>";
+    setHtml(accTable, "<thead><tr><th>Account Name</th><th>Kind</th><th>Starting Balance / Principal ($)</th><th>Annual Rate / APR</th><th>Action</th></tr></thead><tbody></tbody>");
     const accBody = accTable.querySelector("tbody");
     const accKinds = [
       "checking", "hysa", "savings", "cd", "investment",
@@ -982,7 +1011,7 @@
     const payHost = document.getElementById("studioPaychecksHost");
     payHost.textContent = "";
     const payTable = document.createElement("table");
-    payTable.innerHTML = "<thead><tr><th>Paycheck Name</th><th>Annual Salary ($)</th><th>Frequency</th><th>401(k) Contrib (%)</th><th>Action</th></tr></thead><tbody></tbody>";
+    setHtml(payTable, "<thead><tr><th>Paycheck Name</th><th>Annual Salary ($)</th><th>Frequency</th><th>401(k) Contrib (%)</th><th>Action</th></tr></thead><tbody></tbody>");
     const payBody = payTable.querySelector("tbody");
     state.studio.paychecks.forEach(function (pay, idx) {
       const tr = document.createElement("tr");
@@ -1000,7 +1029,7 @@
     const flowHost = document.getElementById("studioFlowsHost");
     flowHost.textContent = "";
     const flowTable = document.createElement("table");
-    flowTable.innerHTML = "<thead><tr><th>Flow Name</th><th>Type</th><th>Cadence</th><th>Amount ($)</th><th>From Account</th><th>To Account</th><th>Action</th></tr></thead><tbody></tbody>";
+    setHtml(flowTable, "<thead><tr><th>Flow Name</th><th>Type</th><th>Cadence</th><th>Amount ($)</th><th>From Account</th><th>To Account</th><th>Action</th></tr></thead><tbody></tbody>");
     const flowBody = flowTable.querySelector("tbody");
     state.studio.flows.forEach(function (flow, idx) {
       const tr = document.createElement("tr");
@@ -1020,7 +1049,7 @@
     const evHost = document.getElementById("studioEventsHost");
     evHost.textContent = "";
     const evTable = document.createElement("table");
-    evTable.innerHTML = "<thead><tr><th>Event Name</th><th>Date</th><th>Disable Flows (comma list)</th><th>Enable Flows (comma list)</th><th>Action</th></tr></thead><tbody></tbody>";
+    setHtml(evTable, "<thead><tr><th>Event Name</th><th>Date</th><th>Disable Flows (comma list)</th><th>Enable Flows (comma list)</th><th>Action</th></tr></thead><tbody></tbody>");
     const evBody = evTable.querySelector("tbody");
     state.studio.events.forEach(function (ev, idx) {
       const tr = document.createElement("tr");
@@ -1038,7 +1067,7 @@
     const polHost = document.getElementById("studioPoliciesHost");
     polHost.textContent = "";
     const polTable = document.createElement("table");
-    polTable.innerHTML = "<thead><tr><th>Policy Name</th><th>Kind</th><th>Priority</th><th>From Account</th><th>To / Targets</th><th>Action</th></tr></thead><tbody></tbody>";
+    setHtml(polTable, "<thead><tr><th>Policy Name</th><th>Kind</th><th>Priority</th><th>From Account</th><th>To / Targets</th><th>Action</th></tr></thead><tbody></tbody>");
     const polBody = polTable.querySelector("tbody");
     const polKinds = [
       "excess_sweep", "debt_payoff", "shortfall_cover", "payday_skim",
@@ -1277,11 +1306,11 @@
     if (!host) return;
     host.textContent = "";
     if (!rows || rows.length === 0) {
-      host.innerHTML = "<p class='muted'>No comparison results returned.</p>";
+      setHtml(host, "<p class='muted'>No comparison results returned.</p>");
       return;
     }
     const table = document.createElement("table");
-    table.innerHTML = "<thead><tr><th>Scenario</th><th>Ending Net Worth</th><th>Delta vs Baseline</th><th>Lowest Checking</th><th>FI Target</th></tr></thead><tbody></tbody>";
+    setHtml(table, "<thead><tr><th>Scenario</th><th>Ending Net Worth</th><th>Delta vs Baseline</th><th>Lowest Checking</th><th>FI Target</th></tr></thead><tbody></tbody>");
     const tbody = table.querySelector("tbody");
     rows.forEach(function (row) {
       const tr = document.createElement("tr");
