@@ -3,7 +3,7 @@ import pytest
 import numpy as np
 from lifesim.config import ScenarioModel
 from lifesim.engine import run
-from lifesim.montecarlo import run_monte_carlo
+from lifesim.montecarlo import run_monte_carlo, simulate_historical_crisis
 from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.analysis import monthly_rollup_df, category_summary_df, recommend_traditional_vs_roth
 
@@ -232,7 +232,6 @@ def test_historical_crisis_simulate() -> None:
         flows=[],
     )
 
-    from lifesim.montecarlo import simulate_historical_crisis
 
     result_1929 = simulate_historical_crisis(scenario, "1929_depression")
     assert result_1929["crisis_type"] == "1929_depression"

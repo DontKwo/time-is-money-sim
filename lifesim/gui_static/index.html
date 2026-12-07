@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Life Money Simulator</title>
+  <link rel="stylesheet" href="/theme.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -37,7 +38,7 @@
         </label>
         <label class="control-group" for="scenario.days_input">
           <span>Days</span>
-          <input id="scenario.days_input" type="number" min="30" max="18250" value="365" data-testid="scenario.days_input" />
+          <input id="scenario.days_input" type="number" onwheel="this.blur()" min="30" max="18250" value="365" data-testid="scenario.days_input" />
         </label>
         <button type="button" class="btn-primary" data-testid="sim.run_btn">Run Simulation</button>
         <button type="button" class="btn-secondary" data-testid="sim.montecarlo_btn">Monte Carlo</button>
@@ -95,11 +96,11 @@
         </label>
         <label class="control-group" for="studio.days_input">
           <span>Horizon (Days)</span>
-          <input id="studio.days_input" type="number" min="30" max="18250" value="365" data-testid="studio.days_input" />
+          <input id="studio.days_input" type="number" onwheel="this.blur()" min="30" max="18250" value="365" data-testid="studio.days_input" />
         </label>
         <label class="control-group" for="studio.seed_input">
           <span>Random Seed</span>
-          <input id="studio.seed_input" type="number" min="0" value="42" data-testid="studio.seed_input" />
+          <input id="studio.seed_input" type="number" onwheel="this.blur()" min="0" value="42" data-testid="studio.seed_input" />
         </label>
         <button type="button" class="btn-secondary" data-testid="studio.load_preset_btn">Load Preset</button>
         <button type="button" class="btn-secondary" data-testid="studio.import_yaml_btn">Import YAML</button>
@@ -141,7 +142,7 @@
           </div>
         </div>
         <div id="studioEventsHost" class="table-wrap"></div>
-        <div id="studioPoliciesHost" class="table-wrap" style="margin-top: 12px;"></div>
+        <div id="studioPoliciesHost" class="table-wrap policies-host"></div>
       </section>
     </main>
 

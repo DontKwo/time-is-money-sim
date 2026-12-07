@@ -1,286 +1,324 @@
 {
-  "run_id": "timeismoneysim-playwright-edge",
+  "run_id": "timeismoneysim_playwright_e2e",
   "framework": "web",
-  "commit": "HEAD",
+  "commit": "8d0e598fae9e467feeb44cfe7e6600a9c3fe2180",
   "interactions": [
     {
       "control_id": "scenario.select",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::scenario.select",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 1,
-      "screen_state_id": "dashboard"
+      "screen_state_id": "dashboard",
+      "source_hash": "395cc4b0961ec24d"
     },
     {
       "control_id": "scenario.days_input",
       "input_kind": "keyboard",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::scenario.days_input",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 2,
-      "screen_state_id": "dashboard"
+      "screen_state_id": "dashboard",
+      "source_hash": "70333ba320d3d90b"
     },
     {
       "control_id": "sim.run_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::sim.run_btn",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 3,
-      "screen_state_id": "dashboard"
+      "screen_state_id": "dashboard",
+      "source_hash": "2af7b2be329bb540"
     },
     {
       "control_id": "charts.networth_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::charts::charts.networth_tab",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 4,
-      "screen_state_id": "charts"
+      "screen_state_id": "charts",
+      "source_hash": "38363607b169ff86"
     },
     {
       "control_id": "charts.cashflow_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::charts::charts.cashflow_tab",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 5,
-      "screen_state_id": "charts"
+      "screen_state_id": "charts",
+      "source_hash": "457fc22c11cbd4fd"
     },
     {
       "control_id": "charts.balances_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::charts::charts.balances_tab",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 6,
-      "screen_state_id": "charts"
-    },
-    {
-      "control_id": "sim.montecarlo_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::sim.montecarlo_btn",
-      "sequence_number": 7,
-      "screen_state_id": "dashboard"
-    },
-    {
-      "control_id": "sim.sensitivity_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::sim.sensitivity_btn",
-      "sequence_number": 8,
-      "screen_state_id": "dashboard"
+      "screen_state_id": "charts",
+      "source_hash": "e938b403b54853f3"
     },
     {
       "control_id": "charts.analytics_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::charts::charts.analytics_tab",
-      "sequence_number": 9,
-      "screen_state_id": "charts"
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 7,
+      "screen_state_id": "charts",
+      "source_hash": "fee337dc204c5001"
     },
     {
       "control_id": "charts.comparison_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::charts::charts.comparison_tab",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 8,
+      "screen_state_id": "charts",
+      "source_hash": "5afb357502222011"
+    },
+    {
+      "control_id": "sim.montecarlo_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 9,
+      "screen_state_id": "dashboard",
+      "source_hash": "5126df541d5f428b"
+    },
+    {
+      "control_id": "sim.sensitivity_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 10,
-      "screen_state_id": "charts"
+      "screen_state_id": "dashboard",
+      "source_hash": "e8a5678942e8ed50"
     },
     {
       "control_id": "sim.export_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::sim.export_btn",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 11,
-      "screen_state_id": "dashboard"
+      "screen_state_id": "dashboard",
+      "source_hash": "06651a5a8ffc3f77"
     },
     {
       "control_id": "sim.export_png_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::sim.export_png_btn",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 12,
-      "screen_state_id": "dashboard"
-    },
-    {
-      "control_id": "workspace.studio_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::workspace.studio_tab",
-      "sequence_number": 13,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.start_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.start_input",
-      "sequence_number": 14,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.days_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.days_input",
-      "sequence_number": 15,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.seed_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.seed_input",
-      "sequence_number": 16,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.load_preset_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.load_preset_btn",
-      "sequence_number": 17,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.add_account_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.add_account_btn",
-      "sequence_number": 18,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.add_paycheck_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.add_paycheck_btn",
-      "sequence_number": 19,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.add_flow_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.add_flow_btn",
-      "sequence_number": 20,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.add_event_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.add_event_btn",
-      "sequence_number": 21,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.add_policy_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.add_policy_btn",
-      "sequence_number": 22,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.import_yaml_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.import_yaml_btn",
-      "sequence_number": 23,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.yaml_file_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.yaml_file_input",
-      "sequence_number": 24,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.download_yaml_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.download_yaml_btn",
-      "sequence_number": 25,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "studio.run_custom_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::studio::studio.run_custom_btn",
-      "sequence_number": 26,
-      "screen_state_id": "studio"
-    },
-    {
-      "control_id": "workspace.compare_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::compare::workspace.compare_tab",
-      "sequence_number": 27,
-      "screen_state_id": "compare"
-    },
-    {
-      "control_id": "compare.include_studio_toggle",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::compare::compare.include_studio_toggle",
-      "sequence_number": 28,
-      "screen_state_id": "compare"
-    },
-    {
-      "control_id": "compare.run_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "playwright::compare::compare.run_btn",
-      "sequence_number": 29,
-      "screen_state_id": "compare"
+      "screen_state_id": "dashboard",
+      "source_hash": "d380461a127717b6"
     },
     {
       "control_id": "header.theme_toggle",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::header::header.theme_toggle",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 13,
+      "screen_state_id": "dashboard",
+      "source_hash": "8773c65ca544f906"
+    },
+    {
+      "control_id": "workspace.studio_tab",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 14,
+      "screen_state_id": "studio",
+      "source_hash": "af3c8b6272b92b52"
+    },
+    {
+      "control_id": "studio.load_preset_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 15,
+      "screen_state_id": "studio",
+      "source_hash": "fa6c730160692afc"
+    },
+    {
+      "control_id": "studio.days_input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 16,
+      "screen_state_id": "studio",
+      "source_hash": "bb59bf3e2d61450a"
+    },
+    {
+      "control_id": "studio.seed_input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 17,
+      "screen_state_id": "studio",
+      "source_hash": "1332dc2c2e471228"
+    },
+    {
+      "control_id": "studio.start_input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 18,
+      "screen_state_id": "studio",
+      "source_hash": "6e9bfdba840eecda"
+    },
+    {
+      "control_id": "studio.add_account_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 19,
+      "screen_state_id": "studio",
+      "source_hash": "00e28912fb9b153d"
+    },
+    {
+      "control_id": "studio.add_flow_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 20,
+      "screen_state_id": "studio",
+      "source_hash": "a717290feb4ac4b6"
+    },
+    {
+      "control_id": "studio.add_paycheck_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 21,
+      "screen_state_id": "studio",
+      "source_hash": "13643f7c198dc2fe"
+    },
+    {
+      "control_id": "studio.add_event_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 22,
+      "screen_state_id": "studio",
+      "source_hash": "2a2fdcbd112ba74b"
+    },
+    {
+      "control_id": "studio.add_policy_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 23,
+      "screen_state_id": "studio",
+      "source_hash": "2a28f4e1fc23b87a"
+    },
+    {
+      "control_id": "studio.download_yaml_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 24,
+      "screen_state_id": "studio",
+      "source_hash": "39be6f2ae6d94f01"
+    },
+    {
+      "control_id": "studio.import_yaml_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 25,
+      "screen_state_id": "studio",
+      "source_hash": "132b6474aa01a5a2"
+    },
+    {
+      "control_id": "studio.yaml_file_input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 26,
+      "screen_state_id": "studio",
+      "source_hash": "2bdb84dc8c379cf5"
+    },
+    {
+      "control_id": "studio.run_custom_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 27,
+      "screen_state_id": "studio",
+      "source_hash": "cf8aa80e97475c32"
+    },
+    {
+      "control_id": "workspace.compare_tab",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 28,
+      "screen_state_id": "compare",
+      "source_hash": "bc1f12c65d9600d5"
+    },
+    {
+      "control_id": "compare.include_studio_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "sequence_number": 29,
+      "screen_state_id": "compare",
+      "source_hash": "388edb23178b1c1e"
+    },
+    {
+      "control_id": "compare.run_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 30,
-      "screen_state_id": "header"
+      "screen_state_id": "compare",
+      "source_hash": "2d0e212f0e17aa85"
     },
     {
       "control_id": "workspace.dashboard_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::dashboard::workspace.dashboard_tab",
+      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 31,
-      "screen_state_id": "dashboard"
+      "screen_state_id": "dashboard",
+      "source_hash": "88ef3f88f2b3ba29"
     }
-  ]
+  ],
+  "cases": [
+    {
+      "name": "every_control_with_real_input",
+      "status": "passed"
+    }
+  ],
+  "layout_findings": []
 }

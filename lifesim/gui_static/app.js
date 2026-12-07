@@ -950,6 +950,7 @@
     const inp = document.createElement("input");
     inp.className = "studio-input";
     inp.type = type;
+    if (type === "number") inp.addEventListener("wheel", function () { inp.blur(); }, { passive: true });
     inp.value = val !== undefined && val !== null ? String(val) : "";
     if (step) inp.step = step;
     inp.addEventListener("input", function () { onChange(inp.value); });
