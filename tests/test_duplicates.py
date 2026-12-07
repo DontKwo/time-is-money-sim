@@ -1,7 +1,8 @@
+from pathlib import Path
 import os
 from lifesim.config import load_scenario
 
-def test_duplicate_flow_names(tmp_path):
+def test_duplicate_flow_names(tmp_path: Path) -> None:
     scenario_file = tmp_path / "scenario.yaml"
     with open(scenario_file, "w") as f:
         f.write("""

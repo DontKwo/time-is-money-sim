@@ -1,0 +1,68 @@
+:root {
+  color-scheme: dark;
+  --bg-page: #07111e;
+  --bg-surface: #0f1d32;
+  --bg-card: #162844;
+  --bg-input: #0a1628;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border: #2a4066;
+  --accent: #15803d;
+  --accent-hover: #166534;
+  --on-accent: #ffffff;
+  --focus-ring: #4ade80;
+  --chart-grid: #223659;
+  --chart-danger: #f87171;
+  --chart-series-1: #4ade80;
+  --chart-series-2: #38bdf8;
+  --chart-series-3: #fbbf24;
+  --chart-series-4: #c084fc;
+  --chart-series-5: #f472b6;
+  --chart-series-6: #2dd4bf;
+  --shadow-color: rgba(0, 0, 0, 0.28);
+  --px-1: 1px;
+  --px-2: 2px;
+  --px-3: 3px;
+  --px-4: 4px;
+  --px-6: 6px;
+  --px-8: 8px;
+  --px-10: 10px;
+  --px-12: 12px;
+  --px-13: 13px;
+  --px-14: 14px;
+  --px-16: 16px;
+  --px-18: 18px;
+  --px-20: 20px;
+  --px-24: 24px;
+  --px-44: 44px;
+  --px-220: 220px;
+  --px-280: 280px;
+  --px-410: 410px;
+  --px-999: 999px;
+  --px-1280: 1280px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-page: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-input: #f8fafc;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --border: #cbd5e1;
+  --accent: #15803d;
+  --accent-hover: #166534;
+  --on-accent: #ffffff;
+  --focus-ring: #15803d;
+  --chart-grid: #e2e8f0;
+  --chart-danger: #b91c1c;
+  --chart-series-1: #15803d;
+  --chart-series-2: #0369a1;
+  --chart-series-3: #b45309;
+  --chart-series-4: #7e22ce;
+  --chart-series-5: #be185d;
+  --chart-series-6: #0f766e;
+}

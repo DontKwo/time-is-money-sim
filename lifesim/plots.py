@@ -1,5 +1,4 @@
 import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -7,6 +6,8 @@ from typing import Any, Dict
 
 from .ledger import Ledger
 from .analysis import monthly_rollup_df
+
+matplotlib.use("Agg")
 
 
 def plot_balances(df: pd.DataFrame, filename: str) -> None:

@@ -49,7 +49,7 @@ Browse release notes on [All Releases](https://github.com/DontKwo/time-is-money-
 - **Visual Scenario Studio & Side-by-Side Comparison**: Edit financial scenarios without hand-writing YAML and compare multiple strategies against deterministic seeds.
 - **Monte Carlo & Sensitivity**: Visualize probability bands across market paths and identify high-leverage savings choices.
 - **Offline CSV & Chart PNG Exports**: Export transaction ledgers and charts locally with complete offline privacy.
-- **Open Source**: Transparent simulation code under the [MIT License](LICENSE).
+- Open source: Transparent simulation code under the [MIT License](LICENSE).
 
 ---
 

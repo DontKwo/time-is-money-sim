@@ -5,6 +5,7 @@ import sys
 from typing import List, Tuple
 from unittest.mock import patch
 from pathlib import Path
+import pandas as pd
 import pytest
 
 from lifesim.cli import main
@@ -376,7 +377,6 @@ flows:
     assert out_ledger.exists()
     assert out_daily.exists()
 
-    import pandas as pd
     daily_df = pd.read_csv(out_daily)
     assert not daily_df.empty
     assert "total_net_worth" in daily_df.columns
@@ -439,8 +439,6 @@ flows:
             assert "date" in daily_data
             assert "total_net_worth" in daily_data
             assert "checking" in daily_data
-
-import pandas as pd
 
 def test_cli_batch_runner(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
     scenario_1 = tmp_path / "scenario_1.yaml"

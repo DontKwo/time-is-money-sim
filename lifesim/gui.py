@@ -253,13 +253,11 @@ def _build_simulation_result(scenario: ScenarioModel, label: str) -> dict[str, A
         sampled_daily = daily_df.iloc[sampled_idxs]
         sampled_dates = [str(date_entry) for date_entry in sampled_daily["date"].tolist()]
         account_cols = [str(col) for col in daily_df.columns if str(col) not in summary_cols]
-        balances_data = {
-            "dates": sampled_dates,
-            "series": [
-                {"name": col, "values": [_safe_float(cell_val) for cell_val in sampled_daily[col].tolist()]}
-                for col in account_cols
-            ],
-        }
+        balance_series: list[dict[str, object]] = []
+        for col in account_cols:
+            col_values = [_safe_float(cell_val) for cell_val in sampled_daily[col].tolist()]
+            balance_series.append({"name": col, "values": col_values})
+        balances_data = {"dates": sampled_dates, "series": balance_series}
         networth_data = {
             "dates": sampled_dates,
             "total_net_worth": [_safe_float(cell_val) for cell_val in sampled_daily["total_net_worth"].tolist()],

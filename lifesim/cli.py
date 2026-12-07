@@ -2,6 +2,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+import glob
 from typing import Optional, List
 import pydantic
 import yaml
@@ -23,6 +24,8 @@ from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.db import export_ledger_to_sqlite
 from lifesim.report import generate_html_report
 from lifesim.batch import run_batch, format_batch_summary
+from lifesim.sensitivity import run_sensitivity_grid
+from lifesim.validation import validate_scenario_yaml
 
 
 def main() -> None:
@@ -77,8 +80,6 @@ def main() -> None:
 
 
     if args.batch is not None:
-        import glob
-
         # Match glob pattern or directory
         batch_path = Path(args.batch)
         if batch_path.is_dir():
@@ -108,7 +109,6 @@ def main() -> None:
         if not args.scenario:
             print("Error: Scenario file path required for validate command.")
             sys.exit(1)
-        from lifesim.validation import validate_scenario_yaml
         scenario_file_path = Path(args.scenario)
         if not scenario_file_path.exists():
             print(f"Error: Scenario file {args.scenario} not found.")
@@ -208,7 +208,6 @@ def main() -> None:
                 sys.exit(1)
             param_name = args.sensitivity[0]
             values = [float(raw_val) for raw_val in args.sensitivity[1:]]
-            from lifesim.sensitivity import run_sensitivity_grid
             grid_df = run_sensitivity_grid(args.scenario, param_name, values)
             print("Sensitivity Grid Results:")
             print(grid_df.to_string(index=False))
