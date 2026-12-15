@@ -335,7 +335,7 @@ goals:
 
     html_content = out_html.read_text(encoding="utf-8")
     assert "<!DOCTYPE html>" in html_content
-    assert "Life Money Simulator - Financial Report" in html_content
+    assert "TimeIsMoneySim - Financial Report" in html_content
     assert "Executive Summary" in html_content
     assert "Net Worth Chart" in html_content
     assert "<svg" in html_content

@@ -38,6 +38,7 @@ accounts:
 taxes:
   enabled: true
   filing_status: single
+  tax_year: 2026
   april_true_up: true
   settlement_account: checking
 

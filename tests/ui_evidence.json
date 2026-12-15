@@ -1,7 +1,7 @@
 {
   "run_id": "timeismoneysim_playwright_e2e",
   "framework": "web",
-  "commit": "8d0e598fae9e467feeb44cfe7e6600a9c3fe2180",
+  "commit": "ba01bfddbee46204cdfa0f2cfc22c8a2a58ae6df",
   "interactions": [
     {
       "control_id": "scenario.select",
@@ -21,7 +21,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 2,
       "screen_state_id": "dashboard",
-      "source_hash": "70333ba320d3d90b"
+      "source_hash": "70924b8bf8b7b067"
     },
     {
       "control_id": "sim.run_btn",
@@ -31,7 +31,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 3,
       "screen_state_id": "dashboard",
-      "source_hash": "2af7b2be329bb540"
+      "source_hash": "b6049bb939cbbbaf"
     },
     {
       "control_id": "charts.networth_tab",
@@ -41,7 +41,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 4,
       "screen_state_id": "charts",
-      "source_hash": "38363607b169ff86"
+      "source_hash": "fed9a98966a9dc82"
     },
     {
       "control_id": "charts.cashflow_tab",
@@ -51,7 +51,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 5,
       "screen_state_id": "charts",
-      "source_hash": "457fc22c11cbd4fd"
+      "source_hash": "e0c9fc2337e711b1"
     },
     {
       "control_id": "charts.balances_tab",
@@ -61,7 +61,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 6,
       "screen_state_id": "charts",
-      "source_hash": "e938b403b54853f3"
+      "source_hash": "c24a16c294b129ee"
     },
     {
       "control_id": "charts.analytics_tab",
@@ -71,7 +71,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 7,
       "screen_state_id": "charts",
-      "source_hash": "fee337dc204c5001"
+      "source_hash": "a29b803d12d6ddf4"
     },
     {
       "control_id": "charts.comparison_tab",
@@ -81,7 +81,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 8,
       "screen_state_id": "charts",
-      "source_hash": "5afb357502222011"
+      "source_hash": "caaf3584e8f718e5"
     },
     {
       "control_id": "sim.montecarlo_btn",
@@ -91,7 +91,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 9,
       "screen_state_id": "dashboard",
-      "source_hash": "5126df541d5f428b"
+      "source_hash": "e5a27964b48d5802"
     },
     {
       "control_id": "sim.sensitivity_btn",
@@ -101,7 +101,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 10,
       "screen_state_id": "dashboard",
-      "source_hash": "e8a5678942e8ed50"
+      "source_hash": "11f8af3095f251f9"
     },
     {
       "control_id": "sim.export_btn",
@@ -121,7 +121,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 12,
       "screen_state_id": "dashboard",
-      "source_hash": "d380461a127717b6"
+      "source_hash": "b5832b5b0f115e01"
     },
     {
       "control_id": "header.theme_toggle",
@@ -141,7 +141,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 14,
       "screen_state_id": "studio",
-      "source_hash": "af3c8b6272b92b52"
+      "source_hash": "7deed5890d6b05ce"
     },
     {
       "control_id": "studio.load_preset_btn",
@@ -161,7 +161,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 16,
       "screen_state_id": "studio",
-      "source_hash": "bb59bf3e2d61450a"
+      "source_hash": "6c0ef672c8d81475"
     },
     {
       "control_id": "studio.seed_input",
@@ -271,7 +271,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 27,
       "screen_state_id": "studio",
-      "source_hash": "cf8aa80e97475c32"
+      "source_hash": "66a0e49c9f94fac4"
     },
     {
       "control_id": "workspace.compare_tab",
@@ -281,7 +281,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 28,
       "screen_state_id": "compare",
-      "source_hash": "bc1f12c65d9600d5"
+      "source_hash": "0d396c0e11abbade"
     },
     {
       "control_id": "compare.include_studio_toggle",
@@ -301,7 +301,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 30,
       "screen_state_id": "compare",
-      "source_hash": "2d0e212f0e17aa85"
+      "source_hash": "e671bff314df2cb5"
     },
     {
       "control_id": "workspace.dashboard_tab",
@@ -311,7 +311,87 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 31,
       "screen_state_id": "dashboard",
-      "source_hash": "88ef3f88f2b3ba29"
+      "source_hash": "03c7ea6ca8de4b27"
+    },
+    {
+      "control_id": "ledger.hide_daily",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_negative_money_format",
+      "sequence_number": 32,
+      "screen_state_id": "dashboard",
+      "source_hash": "1c34b717d4335123"
+    },
+    {
+      "control_id": "studio.start_fresh",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_theme_and_session_survive_restart",
+      "sequence_number": 33,
+      "screen_state_id": "studio",
+      "source_hash": "5a4ec481c4472d02"
+    },
+    {
+      "control_id": "studio.undo",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_studio_remove_undo",
+      "sequence_number": 34,
+      "screen_state_id": "studio",
+      "source_hash": "8c7d63b7928850f0"
+    },
+    {
+      "control_id": "app.assumptions",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_footer_and_assumptions_dialog",
+      "sequence_number": 35,
+      "screen_state_id": "dashboard",
+      "source_hash": "87fff1686ced7ffb"
+    },
+    {
+      "control_id": "app.quit",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_browser_tab_quit_button",
+      "sequence_number": 36,
+      "screen_state_id": "dashboard",
+      "source_hash": "8117f67fff98024d"
+    },
+    {
+      "control_id": "app.assumptions_close",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_footer_and_assumptions_dialog",
+      "sequence_number": 37,
+      "screen_state_id": "dialog",
+      "source_hash": "774983012353ef55"
+    },
+    {
+      "control_id": "studio.confirm_cancel",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_studio_replace_confirm",
+      "sequence_number": 38,
+      "screen_state_id": "dialog",
+      "source_hash": "10f83dd428a28ace"
+    },
+    {
+      "control_id": "studio.confirm_ok",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_app_ui.py::test_studio_replace_confirm",
+      "sequence_number": 39,
+      "screen_state_id": "dialog",
+      "source_hash": "d157a4094d480e50"
     }
   ],
   "cases": [

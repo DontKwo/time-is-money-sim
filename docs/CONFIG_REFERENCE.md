@@ -204,10 +204,13 @@ events:
 
 taxes:
   enabled: true
-  filing_status: single     # single | married_joint | head_of_household
+  filing_status: single     # single | married_joint | married_separate | head_of_household
+  tax_year: 2026            # supported_years(): 2025 or 2026 (default 2025)
   state_flat_rate: 0.045
   april_true_up: true
   settlement_account: checking
+
+Brackets, capital gains thresholds, standard deduction, SALT cap, and the Social Security wage base come from `lifesim/tax_tables.py` for `tax_year` and `filing_status` unless the scenario sets them explicitly. To apply table changes after editing a file exported from the app, remove its `federal_brackets` and `ltcg_brackets` lists.
 
 inflation:
   rate: 0.025

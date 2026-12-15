@@ -10,48 +10,101 @@
 
   const state = {
     scenarios: [],
+    scenarioByName: {},
+    titleByLabel: {},
     charts: {},
     chartData: {},
+    lastRequests: {},
     hiddenSeries: {},
     ledgerCsv: "",
+    ledgerRows: [],
+    ledgerHighlights: [],
     activeChartKey: "balances",
+    version: "0.2.0",
+    taxYear: 2025,
+    mode: "app-window",
+    studioDirty: false,
+    studioSaveTimer: null,
+    lastRemoved: null,
+    undoTimer: null,
+    studioBase: null,
     studio: {
       start: "2026-01-01",
       days: 365,
       seed: 42,
       accounts: [
-        { name: "checking", kind: "checking", balance: 4000, rate: 0.0 },
-        { name: "hysa", kind: "hysa", balance: 15000, rate: 0.045 }
+        { name: "checking", kind: "checking", balance: 4000, ratePct: "0", rateUneditable: false, _raw: null, _shown: null },
+        { name: "hysa", kind: "hysa", balance: 15000, ratePct: "4.5", rateUneditable: false, _raw: null, _shown: null }
       ],
       paychecks: [
-        { name: "Salary", annualSalary: 95000, frequency: "biweekly", matchPct: 0.04 }
+        { name: "Salary", annualSalary: 95000, frequency: "biweekly", contribPct: "4", schedEditable: true, _raw: null, _shown: null }
       ],
       flows: [
-        { name: "Rent", type: "expense", scheduleType: "monthly", amount: 1800, from: "checking", to: "" }
+        { name: "Rent", type: "expense", scheduleType: "monthly", amount: 1800, amountEditable: true, schedEditable: true, from: "checking", to: "", _raw: null, _shown: null }
       ],
       events: [],
       policies: [],
       goals: [{ name: "Emergency Buffer", kind: "net_worth", target_amount: 25000 }],
-      rawConfig: null
+      rawConfig: null,
+      _shownMeta: null
     }
   };
 
-  function setStatus(message) {
+  function setStatus(message, isError) {
     const el = document.getElementById("statusBanner");
-    if (el) el.textContent = message;
+    if (!el) return;
+    el.textContent = message;
+    el.classList.toggle("is-error", Boolean(isError));
+  }
+
+  function formatDurationLabel(baseMessage, elapsedSec) {
+    if (!baseMessage) return "Done in " + elapsedSec + " s.";
+    if (baseMessage.includes("Done in")) return baseMessage;
+    return baseMessage + " Done in " + elapsedSec + " s.";
+  }
+
+  async function withBusy(label, task) {
+    const buttons = Array.from(document.querySelectorAll("button[data-busy-lock]"));
+    const started = Date.now();
+    buttons.forEach(function (btn) { btn.disabled = true; });
+    document.body.setAttribute("aria-busy", "true");
+    setStatus(label + " 0 s", false);
+    const tick = window.setInterval(function () {
+      const secs = Math.round((Date.now() - started) / 1000);
+      setStatus(label + " " + secs + " s", false);
+    }, 1000);
+    try {
+      const result = await task();
+      return { value: result, elapsedSec: Math.round((Date.now() - started) / 1000) };
+    } finally {
+      window.clearInterval(tick);
+      buttons.forEach(function (btn) { btn.disabled = false; });
+      document.body.removeAttribute("aria-busy");
+    }
+  }
+
+  function updateFooter() {
+    const footerEl = document.getElementById("footerSummary");
+    if (!footerEl) return;
+    footerEl.textContent =
+      "TimeIsMoneySim v" + state.version +
+      " | US federal tax tables: " + state.taxYear +
+      " | Estimates for learning and planning. Not financial, tax or investment advice." +
+      " | Your scenarios stay on this computer.";
   }
 
   window.addEventListener("error", function (event) {
-    setStatus("Unexpected interface error: " + (event.message || "Unknown failure"));
+    setStatus("Unexpected interface error: " + (event.message || "Unknown failure"), true);
   });
 
   window.addEventListener("unhandledrejection", function (event) {
-    setStatus("Request did not finish cleanly: " + (event.reason ? String(event.reason) : "Unknown error"));
+    setStatus("Request did not finish cleanly: " + (event.reason ? String(event.reason) : "Unknown error"), true);
   });
 
   function formatUsd(value) {
-    const num = Number(value || 0);
-    return "$" + num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n = Number(value) || 0;
+    const body = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (n < 0 ? "-$" : "$") + body;
   }
 
   function formatCompactUsd(value) {
@@ -821,7 +874,11 @@
       const btn = document.querySelector('[data-testid="' + map[key].btn + '"]');
       const panel = document.getElementById(map[key].panel);
       const isSelected = key === targetTab;
-      if (btn) btn.classList.toggle("active", isSelected);
+      if (btn) {
+        btn.classList.toggle("active", isSelected);
+        btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+        btn.setAttribute("tabindex", isSelected ? "0" : "-1");
+      }
       if (panel) panel.hidden = !isSelected;
     });
   }
@@ -837,7 +894,12 @@
     };
     Object.keys(map).forEach(function (key) {
       const btn = document.querySelector('[data-testid="' + map[key] + '"]');
-      if (btn) btn.classList.toggle("active", key === chartKey);
+      const isSelected = key === chartKey;
+      if (btn) {
+        btn.classList.toggle("active", isSelected);
+        btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+        btn.setAttribute("tabindex", isSelected ? "0" : "-1");
+      }
     });
 
     const svgHost = document.getElementById("chartSvgHost");
@@ -888,6 +950,13 @@
     }
   }
 
+  function renderActiveLedger() {
+    const hideCheck = document.getElementById("ledger.hide_daily");
+    const hideDaily = hideCheck ? hideCheck.checked : true;
+    const rows = hideDaily && state.ledgerHighlights.length > 0 ? state.ledgerHighlights : state.ledgerRows;
+    renderLedger(rows);
+  }
+
   function renderLedger(rows) {
     const host = document.getElementById("ledgerHost");
     if (!host) return;
@@ -900,7 +969,10 @@
       return;
     }
     const table = document.createElement("table");
-    setHtml(table, "<thead><tr><th>Date</th><th>Flow</th><th>Account</th><th>Amount</th><th>Balance</th></tr></thead><tbody></tbody>");
+    setHtml(
+      table,
+      "<thead><tr><th scope='col'>Date</th><th scope='col'>Flow</th><th scope='col'>Account</th><th scope='col'>Amount</th><th scope='col'>Balance</th></tr></thead><tbody></tbody>"
+    );
     const tbody = table.querySelector("tbody");
     rows.slice(0, 50).forEach(function (row) {
       const tr = document.createElement("tr");
@@ -914,10 +986,14 @@
     host.appendChild(table);
   }
 
-  function applyResult(res) {
+  function applyResult(res, elapsedSec) {
     if (!res.ok) {
-      setStatus(res.error || "Simulation returned an error.");
+      setStatus(res.error || "Simulation returned an error.", true);
       return;
+    }
+    if (res.taxYear !== undefined) {
+      state.taxYear = Number(res.taxYear);
+      updateFooter();
     }
     if (res.kpis) {
       const kpi = res.kpis;
@@ -940,35 +1016,165 @@
       state.ledgerCsv = res.csv;
     }
     if (res.ledger) {
-      renderLedger(res.ledger);
+      state.ledgerRows = res.ledger;
+      state.ledgerHighlights = res.ledgerHighlights || res.ledger;
+      renderActiveLedger();
     }
     showChart(res.defaultChart || state.activeChartKey);
-    setStatus(res.message || "Completed simulation.");
+    const baseMsg = res.message || "Completed simulation.";
+    setStatus(elapsedSec !== undefined ? formatDurationLabel(baseMsg, elapsedSec) : baseMsg, false);
   }
 
-  function makeCellInput(type, val, onChange, step) {
+  function markStudioDirty() {
+    state.studioDirty = true;
+    scheduleStudioPrefsSave();
+  }
+
+  function ignoreBackgroundError(err) {
+    if (err) console.debug("Background request ignored:", err);
+  }
+
+  function scheduleStudioPrefsSave() {
+    if (state.studioSaveTimer !== null) {
+      window.clearTimeout(state.studioSaveTimer);
+    }
+    state.studioSaveTimer = window.setTimeout(function () {
+      state.studioSaveTimer = null;
+      apiPost("/api/prefs", { studio: buildStudioConfigDict() }).catch(ignoreBackgroundError);
+    }, 800);
+  }
+
+  function formatRatePct(rawRate) {
+    const pctValue = Number(rawRate || 0) * 100;
+    const fixed = pctValue.toFixed(4).replace(/\.?0+$/, "");
+    return fixed || "0";
+  }
+
+  function hideUndoToast() {
+    const toast = document.getElementById("studioUndoToast");
+    if (toast) toast.hidden = true;
+    if (state.undoTimer !== null) {
+      window.clearTimeout(state.undoTimer);
+      state.undoTimer = null;
+    }
+  }
+
+  function showUndoToast(sectionSingular, itemName) {
+    hideUndoToast();
+    const toast = document.getElementById("studioUndoToast");
+    const textEl = document.getElementById("studioUndoText");
+    if (!toast || !textEl) return;
+    textEl.textContent = 'Removed ' + sectionSingular + ' "' + itemName + '".';
+    toast.hidden = false;
+    state.undoTimer = window.setTimeout(function () {
+      toast.hidden = true;
+      state.undoTimer = null;
+    }, 8000);
+  }
+
+  function removeStudioRow(sectionKey, singularLabel, idx, rowName) {
+    const list = state.studio[sectionKey];
+    if (!Array.isArray(list) || idx < 0 || idx >= list.length) return;
+    const removed = list.splice(idx, 1)[0];
+    state.lastRemoved = { section: sectionKey, index: idx, item: removed };
+    renderStudioEditors();
+    markStudioDirty();
+    showUndoToast(singularLabel, rowName || singularLabel);
+  }
+
+  function renameAccountReferences(oldName, newName) {
+    if (!oldName || !newName || oldName === newName) return;
+    state.studio.flows.forEach(function (fl) {
+      if (fl.from === oldName) fl.from = newName;
+      if (fl.to === oldName) fl.to = newName;
+    });
+    state.studio.policies.forEach(function (pol) {
+      if (pol.fromAccount === oldName) pol.fromAccount = newName;
+      if (pol.toAccount === oldName) pol.toAccount = newName;
+      if (pol._raw) {
+        if (pol._raw.from_account === oldName) pol._raw.from_account = newName;
+        if (pol._raw.to_account === oldName) pol._raw.to_account = newName;
+        if (Array.isArray(pol._raw.from_accounts)) {
+          pol._raw.from_accounts = pol._raw.from_accounts.map(function (a) { return a === oldName ? newName : a; });
+        }
+        if (Array.isArray(pol._raw.target_accounts)) {
+          pol._raw.target_accounts = pol._raw.target_accounts.map(function (a) { return a === oldName ? newName : a; });
+        }
+        if (Array.isArray(pol._raw.allocations)) {
+          pol._raw.allocations.forEach(function (al) {
+            if (al && al.to_account === oldName) al.to_account = newName;
+          });
+        }
+      }
+    });
+  }
+
+  function makeCellInput(type, val, onChange, step, onCommit, disabled, labelText) {
     const inp = document.createElement("input");
     inp.className = "studio-input";
+    if (disabled) {
+      inp.type = "text";
+      inp.value = "set in YAML";
+      inp.disabled = true;
+      if (labelText) inp.setAttribute("aria-label", labelText);
+      return inp;
+    }
     inp.type = type;
-    if (type === "number") inp.addEventListener("wheel", function () { inp.blur(); }, { passive: true });
     inp.value = val !== undefined && val !== null ? String(val) : "";
     if (step) inp.step = step;
-    inp.addEventListener("input", function () { onChange(inp.value); });
+    if (labelText) inp.setAttribute("aria-label", labelText);
+    inp.addEventListener("input", function () {
+      onChange(inp.value);
+      markStudioDirty();
+    });
+    if (onCommit) {
+      inp.addEventListener("change", function () { onCommit(inp.value); });
+    }
     return inp;
   }
 
-  function makeCellSelect(options, selected, onChange) {
+  function makeCellSelect(options, selected, onChange, disabled, labelText) {
     const sel = document.createElement("select");
     sel.className = "studio-input";
-    options.forEach(function (optVal) {
+    if (labelText) sel.setAttribute("aria-label", labelText);
+    if (disabled) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "set in YAML";
+      sel.appendChild(opt);
+      sel.disabled = true;
+      return sel;
+    }
+    options.forEach(function (optEntry) {
+      const optVal = typeof optEntry === "string" ? optEntry : optEntry.value;
+      const optText = typeof optEntry === "string" ? optEntry : optEntry.label;
       const opt = document.createElement("option");
       opt.value = optVal;
-      opt.textContent = optVal;
+      opt.textContent = optText;
       sel.appendChild(opt);
     });
     sel.value = selected;
-    sel.addEventListener("change", function () { onChange(sel.value); });
+    sel.addEventListener("change", function () {
+      onChange(sel.value);
+      markStudioDirty();
+    });
     return sel;
+  }
+
+  function makeAccountPicker(selectedVal, onChange, labelText) {
+    const options = [{ value: "", label: "(outside the scenario)" }];
+    const seen = { "": true };
+    state.studio.accounts.forEach(function (acc) {
+      const name = String(acc.name || "").trim();
+      if (name && !seen[name]) {
+        seen[name] = true;
+        options.push({ value: name, label: name });
+      }
+    });
+    if (selectedVal && !seen[selectedVal]) {
+      options.push({ value: selectedVal, label: selectedVal });
+    }
+    return makeCellSelect(options, selectedVal || "", onChange, false, labelText);
   }
 
   function makeRemoveBtn(onClick) {
@@ -980,6 +1186,17 @@
     return btn;
   }
 
+  function appendRowCells(tbody, items, headers) {
+    const tr = document.createElement("tr");
+    items.forEach(function (el, colIdx) {
+      const td = document.createElement("td");
+      td.setAttribute("data-label", headers[colIdx] || "");
+      td.appendChild(el);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  }
+
   function renderStudioEditors() {
     document.getElementById("studio.start_input").value = state.studio.start;
     document.getElementById("studio.days_input").value = String(state.studio.days);
@@ -988,7 +1205,9 @@
     const accHost = document.getElementById("studioAccountsHost");
     accHost.textContent = "";
     const accTable = document.createElement("table");
-    setHtml(accTable, "<thead><tr><th>Account Name</th><th>Kind</th><th>Starting Balance / Principal ($)</th><th>Annual Rate / APR</th><th>Action</th></tr></thead><tbody></tbody>");
+    accTable.className = "studio-card-table";
+    const accHeaders = ["Account Name", "Kind", "Balance / Principal ($)", "Annual rate (%)", "Action"];
+    setHtml(accTable, "<thead><tr><th scope='col'>Account Name</th><th scope='col'>Kind</th><th scope='col'>Balance / Principal ($)</th><th scope='col'>Annual rate (%)</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const accBody = accTable.querySelector("tbody");
     const accKinds = [
       "checking", "hysa", "savings", "cd", "investment",
@@ -997,78 +1216,83 @@
       "credit_card", "loan", "mortgage", "student_loan", "auto_loan"
     ];
     state.studio.accounts.forEach(function (acc, idx) {
-      const tr = document.createElement("tr");
-      [
-        makeCellInput("text", acc.name, function (v) { acc.name = v; }),
-        makeCellSelect(accKinds, acc.kind, function (v) { acc.kind = v; }),
-        makeCellInput("number", acc.balance, function (v) { acc.balance = Number(v || 0); }, "100"),
-        makeCellInput("number", acc.rate, function (v) { acc.rate = Number(v || 0); }, "0.005"),
-        makeRemoveBtn(function () { state.studio.accounts.splice(idx, 1); renderStudioEditors(); })
-      ].forEach(function (el) { const td = document.createElement("td"); td.appendChild(el); tr.appendChild(td); });
-      accBody.appendChild(tr);
+      let prevName = acc.name;
+      appendRowCells(accBody, [
+        makeCellInput("text", acc.name, function (v) {
+          renameAccountReferences(prevName, v);
+          acc.name = v;
+          prevName = v;
+        }, null, function () { renderStudioEditors(); }, false, "Account Name"),
+        makeCellSelect(accKinds, acc.kind, function (v) { acc.kind = v; }, false, "Kind"),
+        makeCellInput("number", acc.balance, function (v) { acc.balance = v; }, "100", null, false, "Balance / Principal"),
+        makeCellInput("number", acc.ratePct, function (v) { acc.ratePct = v; }, "0.1", null, Boolean(acc.rateUneditable), "Annual rate (%)"),
+        makeRemoveBtn(function () { removeStudioRow("accounts", "account", idx, acc.name); })
+      ], accHeaders);
     });
     accHost.appendChild(accTable);
 
     const payHost = document.getElementById("studioPaychecksHost");
     payHost.textContent = "";
     const payTable = document.createElement("table");
-    setHtml(payTable, "<thead><tr><th>Paycheck Name</th><th>Annual Salary ($)</th><th>Frequency</th><th>401(k) Contrib (%)</th><th>Action</th></tr></thead><tbody></tbody>");
+    payTable.className = "studio-card-table";
+    const payHeaders = ["Paycheck Name", "Annual Salary ($)", "Frequency", "401(k) contribution (% of pay)", "Action"];
+    setHtml(payTable, "<thead><tr><th scope='col'>Paycheck Name</th><th scope='col'>Annual Salary ($)</th><th scope='col'>Frequency</th><th scope='col'>401(k) contribution (% of pay)</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const payBody = payTable.querySelector("tbody");
     state.studio.paychecks.forEach(function (pay, idx) {
-      const tr = document.createElement("tr");
-      [
-        makeCellInput("text", pay.name, function (v) { pay.name = v; }),
-        makeCellInput("number", pay.annualSalary, function (v) { pay.annualSalary = Number(v || 0); }, "1000"),
-        makeCellSelect(["biweekly", "semimonthly", "monthly", "weekly"], pay.frequency, function (v) { pay.frequency = v; }),
-        makeCellInput("number", pay.matchPct, function (v) { pay.matchPct = Number(v || 0); }, "0.01"),
-        makeRemoveBtn(function () { state.studio.paychecks.splice(idx, 1); renderStudioEditors(); })
-      ].forEach(function (el) { const td = document.createElement("td"); td.appendChild(el); tr.appendChild(td); });
-      payBody.appendChild(tr);
+      appendRowCells(payBody, [
+        makeCellInput("text", pay.name, function (v) { pay.name = v; }, null, null, false, "Paycheck Name"),
+        makeCellInput("number", pay.annualSalary, function (v) { pay.annualSalary = v; }, "1000", null, false, "Annual Salary"),
+        makeCellSelect(["biweekly", "semimonthly", "monthly", "weekly"], pay.frequency, function (v) { pay.frequency = v; }, pay.schedEditable === false, "Frequency"),
+        makeCellInput("number", pay.contribPct, function (v) { pay.contribPct = v; }, "0.5", null, false, "401(k) contribution (% of pay)"),
+        makeRemoveBtn(function () { removeStudioRow("paychecks", "paycheck", idx, pay.name); })
+      ], payHeaders);
     });
     payHost.appendChild(payTable);
 
     const flowHost = document.getElementById("studioFlowsHost");
     flowHost.textContent = "";
     const flowTable = document.createElement("table");
-    setHtml(flowTable, "<thead><tr><th>Flow Name</th><th>Type</th><th>Cadence</th><th>Amount ($)</th><th>From Account</th><th>To Account</th><th>Action</th></tr></thead><tbody></tbody>");
+    flowTable.className = "studio-card-table";
+    const flowHeaders = ["Flow Name", "Type", "Cadence", "Amount ($)", "From Account", "To Account", "Action"];
+    setHtml(flowTable, "<thead><tr><th scope='col'>Flow Name</th><th scope='col'>Type</th><th scope='col'>Cadence</th><th scope='col'>Amount ($)</th><th scope='col'>From Account</th><th scope='col'>To Account</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const flowBody = flowTable.querySelector("tbody");
     state.studio.flows.forEach(function (flow, idx) {
-      const tr = document.createElement("tr");
-      [
-        makeCellInput("text", flow.name, function (v) { flow.name = v; }),
-        makeCellSelect(["expense", "income", "transfer"], flow.type, function (v) { flow.type = v; }),
-        makeCellSelect(["monthly", "biweekly", "weekly", "yearly"], flow.scheduleType, function (v) { flow.scheduleType = v; }),
-        makeCellInput("number", flow.amount, function (v) { flow.amount = Number(v || 0); }, "50"),
-        makeCellInput("text", flow.from, function (v) { flow.from = v; }),
-        makeCellInput("text", flow.to, function (v) { flow.to = v; }),
-        makeRemoveBtn(function () { state.studio.flows.splice(idx, 1); renderStudioEditors(); })
-      ].forEach(function (el) { const td = document.createElement("td"); td.appendChild(el); tr.appendChild(td); });
-      flowBody.appendChild(tr);
+      appendRowCells(flowBody, [
+        makeCellInput("text", flow.name, function (v) { flow.name = v; }, null, null, false, "Flow Name"),
+        makeCellSelect(["expense", "income", "transfer"], flow.type, function (v) { flow.type = v; }, false, "Type"),
+        makeCellSelect(["monthly", "biweekly", "weekly", "yearly"], flow.scheduleType, function (v) { flow.scheduleType = v; }, flow.schedEditable === false, "Cadence"),
+        makeCellInput("number", flow.amount, function (v) { flow.amount = v; }, "50", null, flow.amountEditable === false, "Amount ($)"),
+        makeAccountPicker(flow.from, function (v) { flow.from = v; }, "From Account"),
+        makeAccountPicker(flow.to, function (v) { flow.to = v; }, "To Account"),
+        makeRemoveBtn(function () { removeStudioRow("flows", "flow", idx, flow.name); })
+      ], flowHeaders);
     });
     flowHost.appendChild(flowTable);
 
     const evHost = document.getElementById("studioEventsHost");
     evHost.textContent = "";
     const evTable = document.createElement("table");
-    setHtml(evTable, "<thead><tr><th>Event Name</th><th>Date</th><th>Disable Flows (comma list)</th><th>Enable Flows (comma list)</th><th>Action</th></tr></thead><tbody></tbody>");
+    evTable.className = "studio-card-table";
+    const evHeaders = ["Event Name", "Date", "Disable Flows (comma list)", "Enable Flows (comma list)", "Action"];
+    setHtml(evTable, "<thead><tr><th scope='col'>Event Name</th><th scope='col'>Date</th><th scope='col'>Disable Flows (comma list)</th><th scope='col'>Enable Flows (comma list)</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const evBody = evTable.querySelector("tbody");
     state.studio.events.forEach(function (ev, idx) {
-      const tr = document.createElement("tr");
-      [
-        makeCellInput("text", ev.name, function (v) { ev.name = v; }),
-        makeCellInput("date", ev.date, function (v) { ev.date = v; }),
-        makeCellInput("text", ev.disableFlows, function (v) { ev.disableFlows = v; }),
-        makeCellInput("text", ev.enableFlows, function (v) { ev.enableFlows = v; }),
-        makeRemoveBtn(function () { state.studio.events.splice(idx, 1); renderStudioEditors(); })
-      ].forEach(function (el) { const td = document.createElement("td"); td.appendChild(el); tr.appendChild(td); });
-      evBody.appendChild(tr);
+      appendRowCells(evBody, [
+        makeCellInput("text", ev.name, function (v) { ev.name = v; }, null, null, false, "Event Name"),
+        makeCellInput("date", ev.date, function (v) { ev.date = v; }, null, null, false, "Date"),
+        makeCellInput("text", ev.disableFlows, function (v) { ev.disableFlows = v; }, null, null, false, "Disable Flows"),
+        makeCellInput("text", ev.enableFlows, function (v) { ev.enableFlows = v; }, null, null, false, "Enable Flows"),
+        makeRemoveBtn(function () { removeStudioRow("events", "event", idx, ev.name); })
+      ], evHeaders);
     });
     evHost.appendChild(evTable);
 
     const polHost = document.getElementById("studioPoliciesHost");
     polHost.textContent = "";
     const polTable = document.createElement("table");
-    setHtml(polTable, "<thead><tr><th>Policy Name</th><th>Kind</th><th>Priority</th><th>From Account</th><th>To / Targets</th><th>Action</th></tr></thead><tbody></tbody>");
+    polTable.className = "studio-card-table";
+    const polHeaders = ["Policy Name", "Kind", "Priority", "From Account", "To / Targets", "Action"];
+    setHtml(polTable, "<thead><tr><th scope='col'>Policy Name</th><th scope='col'>Kind</th><th scope='col'>Priority</th><th scope='col'>From Account</th><th scope='col'>To / Targets</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const polBody = polTable.querySelector("tbody");
     const polKinds = [
       "excess_sweep", "debt_payoff", "shortfall_cover", "payday_skim",
@@ -1076,25 +1300,32 @@
       "sinking_fund", "roth_conversion_ladder", "mega_backdoor_roth"
     ];
     state.studio.policies.forEach(function (pol, idx) {
-      const tr = document.createElement("tr");
-      [
-        makeCellInput("text", pol.name, function (v) { pol.name = v; }),
-        makeCellSelect(polKinds, pol.kind, function (v) { pol.kind = v; }),
-        makeCellInput("number", pol.priority, function (v) { pol.priority = Number(v || 10); }, "1"),
-        makeCellInput("text", pol.fromAccount, function (v) { pol.fromAccount = v; }),
-        makeCellInput("text", pol.toAccount, function (v) { pol.toAccount = v; }),
-        makeRemoveBtn(function () { state.studio.policies.splice(idx, 1); renderStudioEditors(); })
-      ].forEach(function (el) { const td = document.createElement("td"); td.appendChild(el); tr.appendChild(td); });
-      polBody.appendChild(tr);
+      appendRowCells(polBody, [
+        makeCellInput("text", pol.name, function (v) { pol.name = v; }, null, null, false, "Policy Name"),
+        makeCellSelect(polKinds, pol.kind, function (v) { pol.kind = v; }, false, "Kind"),
+        makeCellInput("number", pol.priority, function (v) { pol.priority = v; }, "1", null, false, "Priority"),
+        makeCellInput("text", pol.fromAccount, function (v) { pol.fromAccount = v; }, null, null, false, "From Account"),
+        makeCellInput("text", pol.toAccount, function (v) { pol.toAccount = v; }, null, null, false, "To / Targets"),
+        makeRemoveBtn(function () { removeStudioRow("policies", "policy", idx, pol.name); })
+      ], polHeaders);
     });
     polHost.appendChild(polTable);
   }
 
   function populateStudioFromConfig(cfg) {
+    state.studioBase = cfg ? structuredClone(cfg) : null;
+    state.studioDirty = false;
+    hideUndoToast();
     state.studio.rawConfig = cfg;
-    state.studio.start = String(cfg.start || "2026-01-01");
+    const todayStr = new Date().toISOString().slice(0, 10);
+    state.studio.start = String(cfg.start || todayStr);
     state.studio.days = Number(cfg.days || 365);
-    state.studio.seed = Number(cfg.seed !== undefined ? cfg.seed : 42);
+    state.studio.seed = Number(cfg.seed !== undefined && cfg.seed !== null ? cfg.seed : 42);
+    state.studio._shownMeta = {
+      start: String(state.studio.start),
+      days: String(state.studio.days),
+      seed: String(state.studio.seed)
+    };
 
     const accounts = [];
     const rawAccs = cfg.accounts || {};
@@ -1102,51 +1333,101 @@
       const acc = rawAccs[accName] || {};
       const kind = String(acc.kind || "checking");
       const bal = acc.principal !== undefined && acc.principal !== null ? Number(acc.principal) : Number(acc.balance || 0);
-      const rate = acc.expected_return !== undefined && acc.expected_return !== null
-        ? Number(acc.expected_return)
-        : Number(acc.apr || acc.annual_growth_rate || 0);
-      accounts.push({ name: accName, kind: kind, balance: bal, rate: rate });
+      const rawRate = acc.expected_return !== undefined && acc.expected_return !== null
+        ? acc.expected_return
+        : (acc.apr !== undefined && acc.apr !== null ? acc.apr : (acc.annual_growth_rate ?? 0));
+      const ratePct = formatRatePct(rawRate);
+      const shown = { name: accName, kind: kind, balance: String(bal), ratePct: ratePct };
+      accounts.push({
+        name: accName,
+        kind: kind,
+        balance: String(bal),
+        ratePct: ratePct,
+        rateUneditable: typeof rawRate !== "number",
+        _raw: structuredClone(acc),
+        _shown: shown
+      });
     });
     state.studio.accounts = accounts;
 
     state.studio.paychecks = (cfg.paychecks || []).map(function (p) {
-      let freq = "biweekly";
       const sch = p.schedule || {};
+      const schedEditable = Boolean(
+        sch.monthly !== undefined || sch.semimonthly !== undefined || sch.weekly !== undefined || sch.biweekly !== undefined
+      );
+      let freq = "biweekly";
       if (sch.monthly !== undefined) freq = "monthly";
       else if (sch.semimonthly !== undefined) freq = "semimonthly";
       else if (sch.weekly !== undefined) freq = "weekly";
-      const contrib = p.retirement_401k ? Number(p.retirement_401k.traditional_pct || 0) : 0;
-      return {
-        name: String(p.name || "Paycheck"),
-        annualSalary: Number(p.annual_salary || 80000),
+      const contribRaw = p.retirement_401k ? (p.retirement_401k.traditional_pct || 0) : 0;
+      const contribPct = formatRatePct(contribRaw);
+      const salaryNum = Number(p.annual_salary || 0);
+      const shown = {
+        name: String(p.name || ""),
+        annualSalary: String(salaryNum),
         frequency: freq,
-        matchPct: contrib
+        contribPct: contribPct
+      };
+      return {
+        name: shown.name,
+        annualSalary: shown.annualSalary,
+        frequency: freq,
+        contribPct: contribPct,
+        schedEditable: schedEditable,
+        _raw: structuredClone(p),
+        _shown: shown
       };
     });
 
     state.studio.flows = (cfg.flows || []).map(function (fl) {
       const sch = fl.schedule || {};
+      const schedEditable = Boolean(
+        sch.biweekly !== undefined || sch.weekly !== undefined || sch.yearly !== undefined || sch.monthly !== undefined
+      );
       let scheduleType = "monthly";
       if (sch.biweekly !== undefined) scheduleType = "biweekly";
       else if (sch.weekly !== undefined) scheduleType = "weekly";
       else if (sch.yearly !== undefined) scheduleType = "yearly";
-      const amt = fl.amount && fl.amount.fixed !== undefined ? Number(fl.amount.fixed) : 0;
-      return {
-        name: String(fl.name || "Flow"),
+      const amountEditable = Boolean(fl.amount && typeof fl.amount === "object" && fl.amount.fixed !== undefined);
+      const amtStr = amountEditable ? String(Number(fl.amount.fixed)) : "set in YAML";
+      const fromVal = String(fl.from !== undefined ? fl.from : (fl.from_account || ""));
+      const toVal = String(fl.to !== undefined ? fl.to : (fl.to_account || ""));
+      const shown = {
+        name: String(fl.name || ""),
         type: String(fl.type || "expense"),
         scheduleType: scheduleType,
-        amount: amt,
-        from: String(fl.from || fl.from_account || ""),
-        to: String(fl.to || fl.to_account || "")
+        amount: amtStr,
+        from: fromVal,
+        to: toVal
+      };
+      return {
+        name: shown.name,
+        type: shown.type,
+        scheduleType: scheduleType,
+        amount: amtStr,
+        amountEditable: amountEditable,
+        schedEditable: schedEditable,
+        from: fromVal,
+        to: toVal,
+        _raw: structuredClone(fl),
+        _shown: shown
       };
     });
 
     state.studio.events = (cfg.events || []).map(function (ev) {
-      return {
-        name: String(ev.name || "Event"),
+      const shown = {
+        name: String(ev.name || ""),
         date: String(ev.date || state.studio.start),
         disableFlows: (ev.disable_flows || []).join(", "),
         enableFlows: (ev.enable_flows || []).join(", ")
+      };
+      return {
+        name: shown.name,
+        date: shown.date,
+        disableFlows: shown.disableFlows,
+        enableFlows: shown.enableFlows,
+        _raw: structuredClone(ev),
+        _shown: shown
       };
     });
 
@@ -1160,146 +1441,278 @@
       } else if (kind === "excess_sweep" && !toAcc && Array.isArray(pol.allocations) && pol.allocations.length > 0) {
         toAcc = pol.allocations.map(function (a) { return a.to_account; }).filter(Boolean).join(", ");
       }
-      return {
-        name: String(pol.name || "Policy"),
+      const priStr = String(Number(pol.priority !== undefined ? pol.priority : 10));
+      const shown = {
+        name: String(pol.name || ""),
         kind: kind,
-        priority: Number(pol.priority || 10),
+        priority: priStr,
+        fromAccount: fromAcc,
+        toAccount: toAcc
+      };
+      return {
+        name: shown.name,
+        kind: kind,
+        priority: priStr,
         fromAccount: fromAcc,
         toAccount: toAcc,
-        _raw: pol
+        _raw: structuredClone(pol),
+        _shown: shown
       };
     });
 
-    state.studio.goals = Array.isArray(cfg.goals) ? cfg.goals : [];
+    state.studio.goals = Array.isArray(cfg.goals) ? structuredClone(cfg.goals) : [];
     renderStudioEditors();
+  }
+
+  function newRowDefaults(section, startVal, row) {
+    const debtKinds = { credit_card: true, loan: true, mortgage: true, student_loan: true, auto_loan: true };
+    if (section === "accounts") {
+      const bal = Number(row.balance || 0);
+      const rateDec = Number(row.ratePct || 0) / 100;
+      if (debtKinds[row.kind]) return { kind: row.kind, principal: bal, apr: rateDec, term_months: 120 };
+      if (row.kind === "investment") return { kind: row.kind, balance: bal, expected_return: rateDec };
+      return { kind: row.kind, balance: bal, annual_growth_rate: rateDec };
+    }
+    if (section === "paychecks") {
+      const sch = row.frequency === "monthly" ? { monthly: 1 }
+        : (row.frequency === "semimonthly" ? { semimonthly: [1, 15] }
+        : (row.frequency === "weekly" ? { weekly: "fri" } : { biweekly: "fri", anchor: startVal }));
+      return { name: row.name || "Salary", enabled: true, schedule: sch, annual_salary: Number(row.annualSalary || 0) };
+    }
+    if (section === "flows") {
+      const sch = row.scheduleType === "biweekly" ? { biweekly: "fri", anchor: startVal }
+        : (row.scheduleType === "weekly" ? { weekly: "fri" }
+        : (row.scheduleType === "yearly" ? { yearly: { month: 1, day: 15 } } : { monthly: 1 }));
+      return { name: row.name || "Flow", type: row.type, schedule: sch, amount: { fixed: Number(row.amount || 0) }, enabled: true };
+    }
+    if (section === "events") {
+      return { name: row.name || "Event", enabled: true, date: row.date || startVal, disable_flows: [], enable_flows: [] };
+    }
+    return { name: row.name || "Policy", kind: row.kind, enabled: true, priority: Number(row.priority || 10) };
+  }
+
+  function writeField(target, section, field, val, startVal, accountsObj) {
+    const debtKinds = { credit_card: true, loan: true, mortgage: true, student_loan: true, auto_loan: true };
+    if (section === "accounts") {
+      if (field === "kind") {
+        target.kind = val;
+      } else if (field === "balance") {
+        if (debtKinds[target.kind || val.kind]) target.principal = Number(val || 0);
+        else target.balance = Number(val || 0);
+      } else if (field === "ratePct") {
+        const rateDec = Number(val || 0) / 100;
+        if (debtKinds[target.kind]) target.apr = rateDec;
+        else if (target.kind === "investment") target.expected_return = rateDec;
+        else target.annual_growth_rate = rateDec;
+      }
+      return;
+    }
+    if (section === "paychecks") {
+      if (field === "name") target.name = val || "Salary";
+      else if (field === "annualSalary") target.annual_salary = Number(val || 0);
+      else if (field === "frequency") {
+        target.schedule = val === "monthly" ? { monthly: 1 }
+          : (val === "semimonthly" ? { semimonthly: [1, 15] }
+          : (val === "weekly" ? { weekly: "fri" } : { biweekly: "fri", anchor: startVal }));
+      } else if (field === "contribPct") {
+        const pctDec = Number(val || 0) / 100;
+        if (pctDec > 0) {
+          target.retirement_401k = Object.assign(target.retirement_401k || { enabled: true, traditional_account: "traditional_401k" }, {
+            enabled: true,
+            traditional_pct: pctDec
+          });
+        } else if (target.retirement_401k) {
+          target.retirement_401k.traditional_pct = 0.0;
+        }
+      }
+      return;
+    }
+    if (section === "flows") {
+      if (field === "name") target.name = val || "Flow";
+      else if (field === "type") target.type = val;
+      else if (field === "scheduleType") {
+        target.schedule = val === "biweekly" ? { biweekly: "fri", anchor: startVal }
+          : (val === "weekly" ? { weekly: "fri" }
+          : (val === "yearly" ? { yearly: { month: 1, day: 15 } } : { monthly: 1 }));
+      } else if (field === "amount") {
+        target.amount = { fixed: Number(val || 0) };
+      } else if (field === "from") {
+        delete target.from_account;
+        if (val && String(val).trim()) target.from = String(val).trim();
+        else delete target.from;
+      } else if (field === "to") {
+        delete target.to_account;
+        if (val && String(val).trim()) target.to = String(val).trim();
+        else delete target.to;
+      }
+      return;
+    }
+    if (section === "events") {
+      if (field === "name") target.name = val || "Event";
+      else if (field === "date") target.date = val || startVal;
+      else if (field === "disableFlows") {
+        target.disable_flows = val ? String(val).split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
+      } else if (field === "enableFlows") {
+        target.enable_flows = val ? String(val).split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
+      }
+      return;
+    }
+    if (section === "policies") {
+      if (field === "name") target.name = val || "Policy";
+      else if (field === "kind") target.kind = val;
+      else if (field === "priority") target.priority = Number(val || 10);
+      else if (field === "fromAccount") {
+        const fromList = val ? String(val).split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
+        if (target.kind === "shortfall_cover") target.from_accounts = fromList;
+        else if (target.kind === "mega_backdoor_roth") target.after_tax_source_account = fromList[0] || "checking";
+        else if (fromList[0]) target.from_account = fromList[0];
+      } else if (field === "toAccount") {
+        const toList = val ? String(val).split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
+        if (target.kind === "debt_payoff") target.target_accounts = toList;
+        else if (target.kind === "mega_backdoor_roth") target.roth_target_account = toList[0] || "roth_ira";
+        else if (target.kind === "excess_sweep" && toList.length > 0) {
+          target.allocations = toList.map(function (t) { return { to_account: t, weight: 1.0 / toList.length }; });
+        } else if (toList[0]) target.to_account = toList[0];
+      }
+    }
+  }
+
+  function mergeRow(section, row, startVal, accountsObj) {
+    const out = row._raw ? structuredClone(row._raw) : newRowDefaults(section, startVal, row);
+    const fieldMap = {
+      accounts: ["kind", "balance", "ratePct"],
+      paychecks: ["name", "annualSalary", "frequency", "contribPct"],
+      flows: ["name", "type", "scheduleType", "amount", "from", "to"],
+      events: ["name", "date", "disableFlows", "enableFlows"],
+      policies: ["name", "kind", "priority", "fromAccount", "toAccount"]
+    };
+    const fields = fieldMap[section] || [];
+    fields.forEach(function (field) {
+      if (section === "accounts" && field === "ratePct" && row.rateUneditable) return;
+      if (section === "paychecks" && field === "frequency" && row.schedEditable === false) return;
+      if (section === "flows" && field === "scheduleType" && row.schedEditable === false) return;
+      if (section === "flows" && field === "amount" && row.amountEditable === false) return;
+      const now = row[field];
+      if (!row._raw || !row._shown || String(now) !== String(row._shown[field])) {
+        writeField(out, section, field, now, startVal, accountsObj);
+      }
+    });
+    if (section === "policies" && !row._raw) {
+      if (row.kind === "debt_payoff") out.schedule = out.schedule || { monthly: 26 };
+      else if (row.kind === "roth_conversion_ladder") {
+        out.conversion_amount = Number(out.conversion_amount || 40000);
+        out.schedule = out.schedule || { yearly: { month: 1, day: 15 } };
+      } else if (row.kind === "retirement_drawdown") {
+        out.schedule = out.schedule || { monthly: 25 };
+        if (out.target_checking_balance === undefined && out.fixed_withdrawal === undefined) {
+          out.target_checking_balance = 5000;
+        }
+      } else if (row.kind === "excess_sweep") {
+        out.schedule = out.schedule || { monthly: 28 };
+      } else if (row.kind !== "payday_skim") {
+        out.schedule = out.schedule || { monthly: 28 };
+      }
+    }
+    return out;
+  }
+
+  function blankScenario() {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const maxYear = Array.isArray(state.taxYears) && state.taxYears.length > 0 ? state.taxYears[state.taxYears.length - 1] : 2026;
+    return {
+      start: todayStr,
+      days: 365,
+      accounts: {},
+      flows: [],
+      paychecks: [],
+      events: [],
+      policies: [],
+      taxes: { enabled: false, tax_year: maxYear }
+    };
   }
 
   function buildStudioConfigDict() {
     const startVal = document.getElementById("studio.start_input").value || "2026-01-01";
     const daysVal = Number(document.getElementById("studio.days_input").value || 365);
     const seedVal = Number(document.getElementById("studio.seed_input").value || 42);
-    const accountsObj = {};
-    const debtKinds = { credit_card: true, loan: true, mortgage: true, student_loan: true, auto_loan: true };
+    const out = state.studioBase ? structuredClone(state.studioBase) : blankScenario();
+    const meta = state.studio._shownMeta;
+    if (!state.studioBase || !meta || String(startVal) !== String(meta.start)) out.start = startVal;
+    if (!state.studioBase || !meta || String(daysVal) !== String(meta.days)) out.days = daysVal;
+    if (!state.studioBase || !meta || String(seedVal) !== String(meta.seed)) out.seed = seedVal;
 
+    const accountsObj = {};
     state.studio.accounts.forEach(function (acc) {
       const cleanName = (acc.name || "account").trim();
       if (!cleanName) return;
-      if (debtKinds[acc.kind]) {
-        accountsObj[cleanName] = { kind: acc.kind, principal: Number(acc.balance || 0), apr: Number(acc.rate || 0), term_months: 120 };
-      } else if (acc.kind === "investment") {
-        accountsObj[cleanName] = { kind: acc.kind, balance: Number(acc.balance || 0), expected_return: Number(acc.rate || 0) };
-      } else {
-        accountsObj[cleanName] = { kind: acc.kind, balance: Number(acc.balance || 0), annual_growth_rate: Number(acc.rate || 0) };
-      }
+      accountsObj[cleanName] = mergeRow("accounts", acc, startVal, accountsObj);
     });
+    out.accounts = accountsObj;
 
-    const paychecksArr = state.studio.paychecks.map(function (p) {
-      const sch = p.frequency === "monthly" ? { monthly: 1 }
-        : (p.frequency === "semimonthly" ? { semimonthly: [1, 15] }
-        : (p.frequency === "weekly" ? { weekly: "fri" } : { biweekly: "fri", anchor: startVal }));
-      const entry = { name: p.name || "Salary", enabled: true, schedule: sch, annual_salary: Number(p.annualSalary || 0) };
-      if (Number(p.matchPct || 0) > 0 && accountsObj.traditional_401k) {
-        entry.retirement_401k = { enabled: true, traditional_pct: Number(p.matchPct), traditional_account: "traditional_401k" };
-      }
-      return entry;
-    });
+    out.paychecks = state.studio.paychecks.map(function (p) { return mergeRow("paychecks", p, startVal, accountsObj); });
+    out.flows = state.studio.flows.map(function (fl) { return mergeRow("flows", fl, startVal, accountsObj); });
+    out.events = state.studio.events.map(function (ev) { return mergeRow("events", ev, startVal, accountsObj); });
+    out.policies = state.studio.policies.map(function (pol) { return mergeRow("policies", pol, startVal, accountsObj); });
+    if (!state.studioBase) out.goals = state.studio.goals || [];
+    return out;
+  }
 
-    const flowsArr = state.studio.flows.map(function (fl) {
-      const sch = fl.scheduleType === "biweekly" ? { biweekly: "fri", anchor: startVal }
-        : (fl.scheduleType === "weekly" ? { weekly: "fri" }
-        : (fl.scheduleType === "yearly" ? { yearly: { month: 1, day: 15 } } : { monthly: 1 }));
-      const obj = { name: fl.name || "Flow", type: fl.type, schedule: sch, amount: { fixed: Number(fl.amount || 0) }, enabled: true };
-      if (fl.from && fl.from.trim()) obj.from = fl.from.trim();
-      if (fl.to && fl.to.trim()) obj.to = fl.to.trim();
-      return obj;
-    });
+  function resetStudioBlank() {
+    const cfg = blankScenario();
+    state.studioBase = null;
+    state.studio.rawConfig = null;
+    state.studio.start = cfg.start;
+    state.studio.days = cfg.days;
+    state.studio.seed = 42;
+    state.studio._shownMeta = null;
+    state.studio.accounts = [];
+    state.studio.paychecks = [];
+    state.studio.flows = [];
+    state.studio.events = [];
+    state.studio.policies = [];
+    state.studio.goals = [];
+    state.studioDirty = false;
+    hideUndoToast();
+    const restoreBanner = document.getElementById("studioRestoreBar");
+    if (restoreBanner) restoreBanner.hidden = true;
+    renderStudioEditors();
+    apiPost("/api/prefs", { studio: null }).catch(ignoreBackgroundError);
+  }
 
-    const eventsArr = state.studio.events.map(function (ev) {
-      return {
-        name: ev.name || "Event",
-        enabled: true,
-        date: ev.date || startVal,
-        disable_flows: ev.disableFlows ? ev.disableFlows.split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [],
-        enable_flows: ev.enableFlows ? ev.enableFlows.split(",").map(function (s) { return s.trim(); }).filter(Boolean) : []
-      };
-    });
+  function scenarioDisplayTitle(item) {
+    return item.title || item.label || item.name;
+  }
 
-    const policiesArr = state.studio.policies.map(function (pol) {
-      const base = pol._raw && pol._raw.kind === pol.kind ? Object.assign({}, pol._raw) : {};
-      const item = Object.assign(base, {
-        name: pol.name || "Policy",
-        kind: pol.kind,
-        enabled: true,
-        priority: Number(pol.priority || 10)
-      });
-      const toList = pol.toAccount ? pol.toAccount.split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
-      const fromList = pol.fromAccount ? pol.fromAccount.split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
-      if (pol.kind === "debt_payoff") {
-        item.from_account = fromList[0] || "checking";
-        item.schedule = item.schedule || { monthly: 26 };
-        item.target_accounts = toList;
-      } else if (pol.kind === "shortfall_cover") {
-        item.to_account = toList[0] || "checking";
-        item.from_accounts = fromList;
-      } else if (pol.kind === "mega_backdoor_roth") {
-        item.after_tax_source_account = fromList[0] || "checking";
-        item.roth_target_account = toList[0] || "roth_ira";
-      } else if (pol.kind === "roth_conversion_ladder") {
-        item.from_account = fromList[0] || "traditional_401k";
-        item.to_account = toList[0] || "roth_ira";
-        item.conversion_amount = Number(item.conversion_amount || 40000);
-        item.schedule = item.schedule || { yearly: { month: 1, day: 15 } };
-      } else if (pol.kind === "retirement_drawdown") {
-        item.to_account = toList[0] || "checking";
-        item.schedule = item.schedule || { monthly: 25 };
-        if (item.target_checking_balance === undefined && item.fixed_withdrawal === undefined) {
-          item.target_checking_balance = 5000;
-        }
-      } else if (pol.kind === "excess_sweep") {
-        item.from_account = fromList[0] || "checking";
-        item.schedule = item.schedule || { monthly: 28 };
-        if (toList.length > 0 && (!Array.isArray(item.allocations) || item.allocations.length === 0)) {
-          item.allocations = [{ to_account: toList[0], weight: 1.0 }];
-        }
-      } else {
-        if (fromList[0]) item.from_account = fromList[0];
-        if (toList[0]) item.to_account = toList[0];
-        if (!item.schedule && pol.kind !== "payday_skim") item.schedule = { monthly: 28 };
-      }
-      return item;
-    });
-
-    return {
-      start: startVal,
-      days: daysVal,
-      seed: seedVal,
-      accounts: accountsObj,
-      paychecks: paychecksArr,
-      flows: flowsArr,
-      events: eventsArr,
-      policies: policiesArr,
-      goals: state.studio.goals || []
-    };
+  function visibleScenarios(scenarios) {
+    return (scenarios || []).filter(function (item) { return !item.fixture; });
   }
 
   function renderCompareChecklist(scenarios) {
     const host = document.getElementById("compareScenariosHost");
     if (!host) return;
     host.textContent = "";
-    scenarios.forEach(function (item, idx) {
+    const choices = visibleScenarios(scenarios);
+    const templates = choices.filter(function (i) { return i.group === "Templates"; });
+    const examples = choices.filter(function (i) { return i.group !== "Templates"; });
+    const ordered = templates.concat(examples);
+    ordered.forEach(function (item, idx) {
       const label = document.createElement("label");
-      label.className = "studio-check-label";
+      label.className = "check-row";
       const box = document.createElement("input");
       box.type = "checkbox";
       box.className = "compare-scenario-check";
       box.value = item.name;
       box.checked = idx < 2;
       const span = document.createElement("span");
-      span.textContent = item.label;
+      span.textContent = scenarioDisplayTitle(item);
       label.appendChild(box);
       label.appendChild(span);
       host.appendChild(label);
     });
+  }
+
+  function mapDisplayLabel(serverLabel) {
+    return state.titleByLabel[serverLabel] || serverLabel;
   }
 
   function renderComparisonTable(rows) {
@@ -1311,12 +1724,15 @@
       return;
     }
     const table = document.createElement("table");
-    setHtml(table, "<thead><tr><th>Scenario</th><th>Ending Net Worth</th><th>Delta vs Baseline</th><th>Lowest Checking</th><th>FI Target</th></tr></thead><tbody></tbody>");
+    setHtml(
+      table,
+      "<thead><tr><th scope='col'>Scenario</th><th scope='col'>Ending Net Worth</th><th scope='col'>Delta vs Baseline</th><th scope='col'>Lowest Checking</th><th scope='col'>FI Target</th></tr></thead><tbody></tbody>"
+    );
     const tbody = table.querySelector("tbody");
     rows.forEach(function (row) {
       const tr = document.createElement("tr");
       [
-        row.scenario,
+        mapDisplayLabel(row.scenario),
         formatUsd(row.endingNetWorth),
         formatUsd(row.deltaVsBaseline),
         formatUsd(row.lowestChecking),
@@ -1331,32 +1747,169 @@
     host.appendChild(table);
   }
 
+  function readValidatedDays(inputId) {
+    const inp = document.getElementById(inputId);
+    const raw = inp ? String(inp.value).trim() : "";
+    const n = Number(raw);
+    if (!raw || !Number.isInteger(n) || n < 1 || n > 36500) {
+      setStatus("Days must be between 1 and 36,500.", true);
+      return null;
+    }
+    return n;
+  }
+
   function currentPayload() {
+    const days = readValidatedDays("scenario.days_input");
+    if (days === null) return null;
     return {
       scenario: document.getElementById("scenario.select").value,
-      days: Number(document.getElementById("scenario.days_input").value || 365)
+      days: days,
+      png: false
     };
   }
 
-  async function initScenarios() {
-    const data = await apiGet("/api/scenarios");
-    state.scenarios = data.scenarios || [];
+  function openConfirmDialog(message, okLabel, onConfirm) {
+    const dlg = document.getElementById("confirmDialog");
+    const msgEl = document.getElementById("confirmMessage");
+    const cancelBtn = document.getElementById("studio.confirm_cancel");
+    const okBtn = document.getElementById("studio.confirm_ok");
+    if (!dlg || !msgEl || !cancelBtn || !okBtn) {
+      onConfirm();
+      return;
+    }
+    msgEl.textContent = message;
+    okBtn.textContent = okLabel || "Replace";
+    function cleanup() {
+      okBtn.removeEventListener("click", handleOk);
+      cancelBtn.removeEventListener("click", handleCancel);
+      dlg.removeEventListener("cancel", handleCancel);
+    }
+    function handleOk() {
+      cleanup();
+      dlg.close();
+      onConfirm();
+    }
+    function handleCancel() {
+      cleanup();
+      if (dlg.open) dlg.close();
+    }
+    okBtn.addEventListener("click", handleOk);
+    cancelBtn.addEventListener("click", handleCancel);
+    dlg.addEventListener("cancel", handleCancel);
+    dlg.showModal();
+    cancelBtn.focus();
+  }
+
+  function setupTablistKeyboard(containerSelector, onActivate) {
+    const container = document.querySelector(containerSelector);
+    if (!container) return;
+    container.addEventListener("keydown", function (ev) {
+      const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
+      const curIdx = tabs.indexOf(document.activeElement);
+      if (curIdx < 0) return;
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight") nextIdx = (curIdx + 1) % tabs.length;
+      else if (ev.key === "ArrowLeft") nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+      else if (ev.key === "Home") nextIdx = 0;
+      else if (ev.key === "End") nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        tabs[nextIdx].focus();
+        onActivate(tabs[nextIdx]);
+      }
+    });
+  }
+
+  function applyTheme(theme) {
+    const root = document.documentElement;
+    const toggleBtn = document.querySelector('[data-testid="header.theme_toggle"]');
+    if (theme === "light") {
+      root.setAttribute("data-theme", "light");
+      if (toggleBtn) toggleBtn.textContent = "Dark Theme";
+    } else {
+      root.removeAttribute("data-theme");
+      if (toggleBtn) toggleBtn.textContent = "Light Theme";
+    }
+  }
+
+  async function initApp() {
+    let prefs = {};
+    try {
+      const [health, prefsResp, scenData] = await Promise.all([
+        apiGet("/api/health").catch(function () { return {}; }),
+        apiGet("/api/prefs").catch(function () { return {}; }),
+        apiGet("/api/scenarios")
+      ]);
+      if (health && health.version) state.version = String(health.version);
+      if (health && Array.isArray(health.taxYears)) state.taxYears = health.taxYears;
+      if (health && health.mode) state.mode = String(health.mode);
+      prefs = (prefsResp && prefsResp.prefs) ? prefsResp.prefs : {};
+      state.scenarios = scenData.scenarios || [];
+    } catch (err) {
+      throw err;
+    }
+
+    const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+    const initialTheme = prefs.theme || (prefersLight ? "light" : "dark");
+    applyTheme(initialTheme);
+    updateFooter();
+
+    if (state.mode === "browser-tab") {
+      const quitBtn = document.querySelector('[data-testid="app.quit"]');
+      if (quitBtn) quitBtn.hidden = false;
+      window.setInterval(function () { apiGet("/api/health").catch(ignoreBackgroundError); }, 15000);
+    }
+
+    state.scenarioByName = {};
+    state.titleByLabel = {};
+    state.scenarios.forEach(function (item) {
+      state.scenarioByName[item.name] = item;
+      state.titleByLabel[item.label] = scenarioDisplayTitle(item);
+    });
+
     const select = document.getElementById("scenario.select");
     select.textContent = "";
-    state.scenarios.forEach(function (item) {
+    const choices = visibleScenarios(state.scenarios);
+    const tplGroup = document.createElement("optgroup");
+    tplGroup.label = "Templates";
+    const exGroup = document.createElement("optgroup");
+    exGroup.label = "Examples";
+    choices.forEach(function (item) {
       const opt = document.createElement("option");
       opt.value = item.name;
-      opt.textContent = item.label;
-      select.appendChild(opt);
+      opt.textContent = scenarioDisplayTitle(item);
+      if (item.group === "Templates") tplGroup.appendChild(opt);
+      else exGroup.appendChild(opt);
     });
+    if (tplGroup.children.length > 0) select.appendChild(tplGroup);
+    if (exGroup.children.length > 0) select.appendChild(exGroup);
+
+    const defaultChoice = (prefs.lastScenario && state.scenarioByName[prefs.lastScenario] && !state.scenarioByName[prefs.lastScenario].fixture)
+      ? prefs.lastScenario
+      : (state.scenarioByName["template_coast_fire.yaml"] ? "template_coast_fire.yaml" : (choices[0] ? choices[0].name : ""));
+    if (defaultChoice) select.value = defaultChoice;
+
     renderCompareChecklist(state.scenarios);
-    renderStudioEditors();
-    if (state.scenarios.length > 0) {
-      document.getElementById("scenario.days_input").value = String(state.scenarios[0].days || 365);
-      const res = await apiPost("/api/simulate", currentPayload());
-      applyResult(res);
-      const detail = await apiGet("/api/scenario-detail?name=" + encodeURIComponent(state.scenarios[0].name));
+    const selectedItem = state.scenarioByName[select.value];
+    const initialDays = prefs.days || (selectedItem ? selectedItem.days : 365);
+    document.getElementById("scenario.days_input").value = String(initialDays);
+
+    if (prefs.studio && typeof prefs.studio === "object") {
+      populateStudioFromConfig(prefs.studio);
+      const restoreBar = document.getElementById("studioRestoreBar");
+      if (restoreBar) restoreBar.hidden = false;
+    } else if (select.value) {
+      const detail = await apiGet("/api/scenario-detail?name=" + encodeURIComponent(select.value));
       if (detail.ok && detail.config) populateStudioFromConfig(detail.config);
+    }
+
+    if (select.value) {
+      const initBody = currentPayload();
+      if (initBody) {
+        const res = await apiPost("/api/simulate", initBody);
+        if (res.ok) state.lastRequests.dashboard = { url: "/api/simulate", body: initBody };
+        applyResult(res, 0);
+      }
     }
   }
 
@@ -1365,25 +1918,40 @@
     document.querySelector('[data-testid="workspace.studio_tab"]').addEventListener("click", function () { switchWorkspace("studio"); });
     document.querySelector('[data-testid="workspace.compare_tab"]').addEventListener("click", function () { switchWorkspace("compare"); });
 
+    setupTablistKeyboard(".workspace-tabs", function (tabEl) {
+      const tid = tabEl.getAttribute("data-testid");
+      if (tid === "workspace.dashboard_tab") switchWorkspace("dashboard");
+      else if (tid === "workspace.studio_tab") switchWorkspace("studio");
+      else if (tid === "workspace.compare_tab") switchWorkspace("compare");
+    });
+
     document.querySelector('[data-testid="charts.balances_tab"]').addEventListener("click", function () { showChart("balances"); });
     document.querySelector('[data-testid="charts.networth_tab"]').addEventListener("click", function () { showChart("networth"); });
     document.querySelector('[data-testid="charts.cashflow_tab"]').addEventListener("click", function () { showChart("cashflow"); });
     document.querySelector('[data-testid="charts.analytics_tab"]').addEventListener("click", function () { showChart("analytics"); });
     document.querySelector('[data-testid="charts.comparison_tab"]').addEventListener("click", function () { showChart("comparison"); });
 
-    document.querySelector('[data-testid="header.theme_toggle"]').addEventListener("click", function (ev) {
-      const root = document.documentElement;
-      const isLight = root.getAttribute("data-theme") === "light";
-      if (isLight) {
-        root.removeAttribute("data-theme");
-        ev.currentTarget.textContent = "Light Theme";
-      } else {
-        root.setAttribute("data-theme", "light");
-        ev.currentTarget.textContent = "Dark Theme";
-      }
+    setupTablistKeyboard(".chart-tabs", function (tabEl) {
+      const tid = tabEl.getAttribute("data-testid");
+      if (tid === "charts.balances_tab") showChart("balances");
+      else if (tid === "charts.networth_tab") showChart("networth");
+      else if (tid === "charts.cashflow_tab") showChart("cashflow");
+      else if (tid === "charts.analytics_tab") showChart("analytics");
+      else if (tid === "charts.comparison_tab") showChart("comparison");
+    });
+
+    document.querySelector('[data-testid="header.theme_toggle"]').addEventListener("click", function () {
+      const nextTheme = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      applyTheme(nextTheme);
       showChart(state.activeChartKey);
       renderCompareChart();
+      apiPost("/api/prefs", { theme: nextTheme }).catch(ignoreBackgroundError);
     });
+
+    const hideDailyBox = document.getElementById("ledger.hide_daily");
+    if (hideDailyBox) {
+      hideDailyBox.addEventListener("change", renderActiveLedger);
+    }
 
     document.querySelector('[data-testid="scenario.select"]').addEventListener("change", function (ev) {
       const match = state.scenarios.find(function (item) { return item.name === ev.target.value; });
@@ -1393,23 +1961,62 @@
     });
 
     document.querySelector('[data-testid="sim.run_btn"]').addEventListener("click", async function () {
-      setStatus("Running daily-tick simulation...");
-      applyResult(await apiPost("/api/simulate", currentPayload()));
+      const body = currentPayload();
+      if (!body) return;
+      const runOut = await withBusy("Running simulation...", function () { return apiPost("/api/simulate", body); });
+      if (runOut.value.ok) {
+        state.lastRequests.dashboard = { url: "/api/simulate", body: body };
+        apiPost("/api/prefs", { lastScenario: body.scenario, days: body.days }).catch(ignoreBackgroundError);
+      }
+      applyResult(runOut.value, runOut.elapsedSec);
     });
 
     document.querySelector('[data-testid="sim.montecarlo_btn"]').addEventListener("click", async function () {
-      setStatus("Running 100 Monte Carlo trials...");
-      applyResult(await apiPost("/api/montecarlo", currentPayload()));
+      const body = currentPayload();
+      if (!body) return;
+      const jobId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : ("mc_" + Date.now());
+      const mcBody = Object.assign({}, body, { jobId: jobId });
+      const progEl = document.getElementById("mcProgress");
+      if (progEl) {
+        progEl.value = 0;
+        progEl.hidden = false;
+      }
+      let pollId = null;
+      const runOut = await withBusy("Running 100 Monte Carlo trials...", async function () {
+        pollId = window.setInterval(async function () {
+          try {
+            const prog = await apiGet("/api/progress?job=" + encodeURIComponent(jobId));
+            if (prog.ok && prog.total > 0 && progEl) {
+              progEl.max = prog.total;
+              progEl.value = prog.done;
+              setStatus("Trial " + prog.done + " of " + prog.total, false);
+            }
+          } catch (pollErr) {
+            ignoreBackgroundError(pollErr);
+          }
+        }, 500);
+        try {
+          return await apiPost("/api/montecarlo", mcBody);
+        } finally {
+          if (pollId !== null) window.clearInterval(pollId);
+          if (progEl) progEl.hidden = true;
+        }
+      });
+      if (runOut.value.ok) state.lastRequests.analytics = { url: "/api/montecarlo", body: body };
+      applyResult(runOut.value, runOut.elapsedSec);
     });
 
     document.querySelector('[data-testid="sim.sensitivity_btn"]').addEventListener("click", async function () {
-      setStatus("Running parameter sensitivity sweep...");
-      applyResult(await apiPost("/api/sensitivity", currentPayload()));
+      const body = currentPayload();
+      if (!body) return;
+      const runOut = await withBusy("Running sensitivity...", function () { return apiPost("/api/sensitivity", body); });
+      if (runOut.value.ok) state.lastRequests.analytics = { url: "/api/sensitivity", body: body };
+      applyResult(runOut.value, runOut.elapsedSec);
     });
 
     document.querySelector('[data-testid="sim.export_btn"]').addEventListener("click", function () {
       if (!state.ledgerCsv) {
-        setStatus("Run a simulation before exporting CSV.");
+        setStatus("Run a simulation before exporting CSV.", true);
         return;
       }
       const blob = new Blob([state.ledgerCsv], { type: "text/csv;charset=utf-8" });
@@ -1419,30 +2026,95 @@
       link.download = "lifesim_ledger.csv";
       link.click();
       URL.revokeObjectURL(url);
-      setStatus("Downloaded lifesim_ledger.csv");
+      setStatus("Downloaded lifesim_ledger.csv", false);
     });
 
-    document.querySelector('[data-testid="sim.export_png_btn"]').addEventListener("click", function () {
-      const src = state.charts[state.activeChartKey];
+    document.querySelector('[data-testid="sim.export_png_btn"]').addEventListener("click", async function () {
+      const key = state.activeChartKey;
+      let src = state.charts[key];
       if (!src) {
-        setStatus("No active chart available to export as PNG.");
+        const reqMeta = (key === "analytics" || key === "comparison") ? state.lastRequests[key] : state.lastRequests.dashboard;
+        if (!reqMeta) {
+          setStatus("No active chart available to export as PNG.", true);
+          return;
+        }
+        const pngBody = Object.assign({}, reqMeta.body, { png: true });
+        const runOut = await withBusy("Preparing image (the first export can take a minute)...", function () {
+          return apiPost(reqMeta.url, pngBody);
+        });
+        if (!runOut.value.ok) {
+          setStatus(runOut.value.error || "Unable to render PNG.", true);
+          return;
+        }
+        if (runOut.value.charts) {
+          Object.keys(runOut.value.charts).forEach(function (ck) {
+            state.charts[ck] = runOut.value.charts[ck];
+          });
+        }
+        src = state.charts[key];
+      }
+      if (!src) {
+        setStatus("No active chart available to export as PNG.", true);
         return;
       }
       const link = document.createElement("a");
       link.href = src;
-      link.download = "lifesim_" + state.activeChartKey + ".png";
+      link.download = "lifesim_" + key + ".png";
       link.click();
-      setStatus("Downloaded lifesim_" + state.activeChartKey + ".png");
+      setStatus("Downloaded lifesim_" + key + ".png", false);
     });
 
+    document.getElementById("studio.start_input").addEventListener("input", function (ev) {
+      state.studio.start = ev.target.value;
+      markStudioDirty();
+    });
+    document.getElementById("studio.days_input").addEventListener("input", function (ev) {
+      state.studio.days = ev.target.value;
+      markStudioDirty();
+    });
+    document.getElementById("studio.seed_input").addEventListener("input", function (ev) {
+      state.studio.seed = ev.target.value;
+      markStudioDirty();
+    });
+
+    const startFreshBtn = document.querySelector('[data-testid="studio.start_fresh"]');
+    if (startFreshBtn) {
+      startFreshBtn.addEventListener("click", function () {
+        openConfirmDialog("Replace the current Studio scenario? Your edits will be lost.", "Replace", resetStudioBlank);
+      });
+    }
+
+    const undoBtn = document.querySelector('[data-testid="studio.undo"]');
+    if (undoBtn) {
+      undoBtn.addEventListener("click", function () {
+        if (!state.lastRemoved) return;
+        const entry = state.lastRemoved;
+        const list = state.studio[entry.section];
+        if (Array.isArray(list)) {
+          list.splice(Math.min(entry.index, list.length), 0, entry.item);
+        }
+        state.lastRemoved = null;
+        hideUndoToast();
+        renderStudioEditors();
+        markStudioDirty();
+      });
+    }
+
     document.querySelector('[data-testid="studio.load_preset_btn"]').addEventListener("click", async function () {
-      const name = document.getElementById("scenario.select").value || "example_mvp.yaml";
-      const detail = await apiGet("/api/scenario-detail?name=" + encodeURIComponent(name));
-      if (detail.ok && detail.config) {
-        populateStudioFromConfig(detail.config);
-        setStatus("Loaded " + name + " into Scenario Studio.");
+      const name = document.getElementById("scenario.select").value || "template_coast_fire.yaml";
+      async function doLoad() {
+        const detail = await apiGet("/api/scenario-detail?name=" + encodeURIComponent(name));
+        if (detail.ok && detail.config) {
+          populateStudioFromConfig(detail.config);
+          setStatus("Loaded " + name + " into Scenario Studio.", false);
+        } else {
+          setStatus(detail.error || "Unable to load selected preset.", true);
+        }
+      }
+      if (state.studioDirty) {
+        openConfirmDialog("Replace the current Studio scenario? Your edits will be lost.", "Replace", doLoad);
       } else {
-        setStatus(detail.error || "Unable to load selected preset.");
+        await doLoad();
       }
     });
 
@@ -1455,18 +2127,25 @@
       if (!file) return;
       const text = await file.text();
       const res = await apiPost("/api/scenario-validate", { yamlText: text });
-      if (res.ok && res.config) {
+      if (!res.ok || !res.config) {
+        setStatus(res.error || "Invalid YAML scenario file.", true);
+        return;
+      }
+      function applyImport() {
         populateStudioFromConfig(res.config);
-        setStatus("Imported " + file.name + " into Scenario Studio.");
+        setStatus("Imported " + file.name + " into Scenario Studio.", false);
+      }
+      if (state.studioDirty) {
+        openConfirmDialog("Replace the current Studio scenario? Your edits will be lost.", "Replace", applyImport);
       } else {
-        setStatus(res.error || "Invalid YAML scenario file.");
+        applyImport();
       }
     });
 
     document.querySelector('[data-testid="studio.download_yaml_btn"]').addEventListener("click", async function () {
       const res = await apiPost("/api/scenario-validate", { config: buildStudioConfigDict() });
       if (!res.ok) {
-        setStatus(res.error || "Scenario Studio validation error.");
+        setStatus(res.error || "Scenario Studio validation error.", true);
         return;
       }
       const blob = new Blob([res.yamlText], { type: "text/yaml;charset=utf-8" });
@@ -1476,67 +2155,115 @@
       link.download = "custom_scenario.yaml";
       link.click();
       URL.revokeObjectURL(url);
-      setStatus("Downloaded custom_scenario.yaml");
+      setStatus("Downloaded custom_scenario.yaml", false);
     });
 
     document.querySelector('[data-testid="studio.run_custom_btn"]').addEventListener("click", async function () {
-      setStatus("Validating and simulating Scenario Studio configuration...");
-      const res = await apiPost("/api/simulate-custom", { config: buildStudioConfigDict(), label: "Custom Studio" });
-      applyResult(res);
-      if (res.ok) switchWorkspace("dashboard");
+      const days = readValidatedDays("studio.days_input");
+      if (days === null) return;
+      const body = { config: buildStudioConfigDict(), label: "Custom Studio", png: false };
+      const runOut = await withBusy("Running simulation...", function () { return apiPost("/api/simulate-custom", body); });
+      if (runOut.value.ok) {
+        state.lastRequests.dashboard = { url: "/api/simulate-custom", body: body };
+        switchWorkspace("dashboard");
+      }
+      applyResult(runOut.value, runOut.elapsedSec);
     });
 
     document.querySelector('[data-testid="studio.add_account_btn"]').addEventListener("click", function () {
-      state.studio.accounts.push({ name: "savings_" + (state.studio.accounts.length + 1), kind: "hysa", balance: 5000, rate: 0.04 });
+      state.studio.accounts.push({ name: "savings_" + (state.studio.accounts.length + 1), kind: "hysa", balance: "5000", ratePct: "4", rateUneditable: false, _raw: null, _shown: null });
       renderStudioEditors();
+      markStudioDirty();
     });
     document.querySelector('[data-testid="studio.add_paycheck_btn"]').addEventListener("click", function () {
-      state.studio.paychecks.push({ name: "Income_" + (state.studio.paychecks.length + 1), annualSalary: 75000, frequency: "biweekly", matchPct: 0.05 });
+      state.studio.paychecks.push({ name: "Income_" + (state.studio.paychecks.length + 1), annualSalary: "75000", frequency: "biweekly", contribPct: "5", schedEditable: true, _raw: null, _shown: null });
       renderStudioEditors();
+      markStudioDirty();
     });
     document.querySelector('[data-testid="studio.add_flow_btn"]').addEventListener("click", function () {
-      const defAcc = state.studio.accounts[0] ? state.studio.accounts[0].name : "checking";
-      state.studio.flows.push({ name: "Flow_" + (state.studio.flows.length + 1), type: "expense", scheduleType: "monthly", amount: 300, from: defAcc, to: "" });
+      const defAcc = state.studio.accounts[0] ? state.studio.accounts[0].name : "";
+      state.studio.flows.push({ name: "Flow_" + (state.studio.flows.length + 1), type: "expense", scheduleType: "monthly", amount: "300", amountEditable: true, schedEditable: true, from: defAcc, to: "", _raw: null, _shown: null });
       renderStudioEditors();
+      markStudioDirty();
     });
     document.querySelector('[data-testid="studio.add_event_btn"]').addEventListener("click", function () {
-      state.studio.events.push({ name: "Event_" + (state.studio.events.length + 1), date: state.studio.start, disableFlows: "", enableFlows: "" });
+      state.studio.events.push({ name: "Event_" + (state.studio.events.length + 1), date: state.studio.start, disableFlows: "", enableFlows: "", _raw: null, _shown: null });
       renderStudioEditors();
+      markStudioDirty();
     });
     document.querySelector('[data-testid="studio.add_policy_btn"]').addEventListener("click", function () {
       const defAcc = state.studio.accounts[0] ? state.studio.accounts[0].name : "checking";
-      state.studio.policies.push({ name: "Policy_" + (state.studio.policies.length + 1), kind: "excess_sweep", priority: 10, fromAccount: defAcc, toAccount: defAcc });
+      state.studio.policies.push({ name: "Policy_" + (state.studio.policies.length + 1), kind: "excess_sweep", priority: "10", fromAccount: defAcc, toAccount: defAcc, _raw: null, _shown: null });
       renderStudioEditors();
+      markStudioDirty();
     });
 
     document.querySelector('[data-testid="compare.run_btn"]').addEventListener("click", async function () {
+      const days = readValidatedDays("scenario.days_input");
+      if (days === null) return;
       const selected = [];
       document.querySelectorAll(".compare-scenario-check:checked").forEach(function (el) { selected.push(el.value); });
       const includeStudio = document.getElementById("compare.include_studio_toggle").checked;
-      const body = { scenarios: selected, days: Number(document.getElementById("scenario.days_input").value || 365) };
+      const body = { scenarios: selected, days: days, png: false };
       if (includeStudio) {
         body.customConfig = buildStudioConfigDict();
         body.customLabel = "Scenario Studio";
       }
-      setStatus("Comparing selected scenarios...");
-      const res = await apiPost("/api/compare", body);
+      const runOut = await withBusy("Comparing...", function () { return apiPost("/api/compare", body); });
+      const res = runOut.value;
       if (!res.ok) {
-        setStatus(res.error || "Comparison failed.");
+        setStatus(res.error || "Comparison failed.", true);
         return;
       }
+      state.lastRequests.comparison = { url: "/api/compare", body: body };
       if (res.charts && res.charts.comparison) {
         state.charts.comparison = res.charts.comparison;
       }
       if (res.chartData && res.chartData.comparison) {
-        state.chartData.comparison = res.chartData.comparison;
+        const comp = structuredClone(res.chartData.comparison);
+        if (Array.isArray(comp.series)) {
+          comp.series.forEach(function (s) { s.name = mapDisplayLabel(s.name); });
+        }
+        state.chartData.comparison = comp;
       }
       renderCompareChart();
       renderComparisonTable(res.table || []);
-      setStatus(res.message || "Comparison complete.");
+      setStatus(formatDurationLabel(res.message || "Comparison complete.", runOut.elapsedSec), false);
     });
 
-    initScenarios().catch(function (err) {
-      setStatus("Failed to initialize scenarios: " + String(err));
+    const assumptionsBtn = document.querySelector('[data-testid="app.assumptions"]');
+    const assumptionsDlg = document.getElementById("assumptionsDialog");
+    const assumptionsClose = document.getElementById("app.assumptions_close");
+    if (assumptionsBtn && assumptionsDlg && assumptionsClose) {
+      assumptionsBtn.addEventListener("click", function () {
+        assumptionsDlg.showModal();
+      });
+      assumptionsClose.addEventListener("click", function () {
+        assumptionsDlg.close();
+        assumptionsBtn.focus();
+      });
+      assumptionsDlg.addEventListener("cancel", function () {
+        window.setTimeout(function () { assumptionsBtn.focus(); }, 0);
+      });
+    }
+
+    const quitBtn = document.querySelector('[data-testid="app.quit"]');
+    if (quitBtn) {
+      quitBtn.addEventListener("click", function () {
+        openConfirmDialog("Stop TimeIsMoneySim?", "Quit", async function () {
+          await apiPost("/api/quit", {}).catch(ignoreBackgroundError);
+          document.body.textContent = "TimeIsMoneySim has stopped. You can close this tab.";
+        });
+      });
+    }
+
+    initApp().catch(function (err) {
+      setStatus("Failed to initialize scenarios: " + String(err), true);
     });
   });
+
+  document.addEventListener("wheel", function (event) {
+    const el = document.activeElement;
+    if (el && el.type === "number" && el === event.target) el.blur();
+  }, { passive: true });
 })();

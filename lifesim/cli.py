@@ -7,6 +7,7 @@ from typing import Optional, List
 import pydantic
 import yaml
 
+from lifesim import __version__
 from lifesim.analysis import compute_summary
 from lifesim.config import load_scenario
 from lifesim.engine import run
@@ -28,9 +29,10 @@ from lifesim.sensitivity import run_sensitivity_grid
 from lifesim.validation import validate_scenario_yaml
 
 
-def main() -> None:
+def main() -> int:
 
-    parser = argparse.ArgumentParser(description="Life Money Simulator")
+    parser = argparse.ArgumentParser(prog="lifesim", description="TimeIsMoneySim")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("args", nargs="*", default=[], help="Optional 'validate' command followed by file, or just path to scenario YAML")
     parser.add_argument("--out-ledger", type=str, default="ledger.csv", help="Output ledger CSV path")
     parser.add_argument("--out-plot", type=str, default="balances.png", help="Output plot PNG path")
@@ -128,7 +130,7 @@ def main() -> None:
     scenario_path = Path(args.scenario)
     if not scenario_path.exists():
         print(f"Error: Scenario file {args.scenario} not found.")
-        return
+        return 1
 
     print(f"Loading scenario from {args.scenario}...")
     overrides_list: Optional[List[str]] = args.overrides if args.overrides else None
@@ -213,6 +215,7 @@ def main() -> None:
             print(grid_df.to_string(index=False))
 
     print("Done!")
+    return 0
 
 
 if __name__ == "__main__":

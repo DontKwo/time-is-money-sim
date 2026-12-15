@@ -2,7 +2,7 @@
 
 ## Architecture & Invariants
 
-Life Money Simulator (`lifesim`) is a deterministic, daily-tick personal finance simulation engine with a WebView desktop application (`lifesim/gui.py`):
+TimeIsMoneySim (`lifesim`) is a deterministic, daily-tick personal finance simulation engine with a WebView desktop application (`lifesim/gui.py`):
 
 - **Acyclic Module Graph**: `rng` -> `config` -> `macro` / `schedule` / `amounts` -> `accounts` / `taxes` / `payroll` / `policies` / `events` / `goals` -> `ledger` -> `steps` -> `engine` -> `analysis` / `montecarlo` / `compare` / `sensitivity` / `plots` -> `cli` / `gui`.
 - **Integer-Cent Accounting**: All currency balances, transactions, loan principals, limits, and YTD accumulators are stored as `int` cents (`$100.00 -> 10000`). Asset accounts carry positive balances when funded; liability accounts (`credit_card`, `loan`, `mortgage`, `student_loan`, `auto_loan`) hold negative balances when debt is owed so total financial net worth equals `sum(balances.values())`.
@@ -14,7 +14,7 @@ Life Money Simulator (`lifesim`) is a deterministic, daily-tick personal finance
 
 - Annotate every function signature (parameters and return type) and keep comments concise (<= 2 lines).
 - Run tests with `uv run --no-project --python ".venv/Scripts/python.exe" python -m pytest`.
-- Run strict linter (`claudemd_linter.py . --level strict --full`) and `link_checker.py .` before committing.
+- Run strict linter (`uv run --no-project python ../ai-dev-tools/scripts/ai_linter.py . --level strict --full`) and `link_checker.py .` before committing.
 
 ## Related Documentation
 

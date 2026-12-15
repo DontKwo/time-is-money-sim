@@ -6,6 +6,8 @@ from typing import Optional, Dict, List, Any, Union, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from lifesim.tax_tables import LTCG_RATES, ORDINARY_RATES, get_table
+
 
 class RateStepModel(BaseModel):
     start: date
@@ -557,6 +559,7 @@ def default_single_ltcg_brackets() -> List[TaxBracket]:
 class TaxConfigModel(BaseModel):
     enabled: bool = False
     filing_status: Literal["single", "married_joint", "married_separate", "head_of_household"] = "single"
+    tax_year: int = 2025
     standard_deduction: Optional[float] = None
     salt_cap: Optional[float] = None
     federal_brackets: List[TaxBracket] = Field(default_factory=default_single_federal_brackets)
@@ -567,6 +570,20 @@ class TaxConfigModel(BaseModel):
     additional_medicare_threshold: float = 200000.0
     april_true_up: bool = True
     settlement_account: str = "checking"
+
+    @model_validator(mode="after")
+    def _fill_from_tax_table(self) -> "TaxConfigModel":
+        """Fill brackets and wage base from the tax table unless the scenario set them."""
+        table = get_table(self.tax_year)
+        if "federal_brackets" not in self.model_fields_set:
+            floors = table.ordinary[self.filing_status]
+            self.federal_brackets = [TaxBracket(rate=r, threshold=float(f)) for r, f in zip(ORDINARY_RATES, floors)]
+        if "ltcg_brackets" not in self.model_fields_set:
+            floors = table.ltcg[self.filing_status]
+            self.ltcg_brackets = [TaxBracket(rate=r, threshold=float(f)) for r, f in zip(LTCG_RATES, floors)]
+        if "ss_wage_base" not in self.model_fields_set:
+            self.ss_wage_base = float(table.ss_wage_base)
+        return self
 
 
 class SocialSecurityModel(BaseModel):
@@ -740,7 +757,7 @@ def apply_cli_overrides(raw_data: Dict[str, Any], overrides: List[str]) -> Dict[
 
 
 def load_scenario(path: str, overrides: Optional[List[str]] = None) -> ScenarioModel:
-    with open(path, "r") as f:
+    with open(path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     includes = data.get("include", [])
@@ -775,7 +792,7 @@ def load_scenario(path: str, overrides: Optional[List[str]] = None) -> ScenarioM
             inc_path = os.path.join(repo_root, inc)
             if not os.path.exists(inc_path):
                 inc_path = os.path.join(base_dir, inc)
-        with open(inc_path, "r") as f:
+        with open(inc_path, "r", encoding="utf-8") as f:
             inc_data = yaml.safe_load(f)
 
             if "accounts" in inc_data:

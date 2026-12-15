@@ -93,13 +93,13 @@ def generate_html_report(scenario: ScenarioModel, ledger: Ledger, filename: str)
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Life Money Simulator - Report</title>
+    <title>TimeIsMoneySim - Report</title>
     <style>
 {REPORT_CSS}
     </style>
 </head>
 <body>
-    <h1>Life Money Simulator - Financial Report</h1>
+    <h1>TimeIsMoneySim - Financial Report</h1>
 
     <div class="section">
         <h2>Executive Summary</h2>

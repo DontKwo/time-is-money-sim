@@ -125,3 +125,7 @@ goals:
   - name: "Reach 280k Liquid Net Worth"
     kind: liquid_net_worth
     target_amount: 280000.0
+
+taxes:
+  enabled: false
+  tax_year: 2026

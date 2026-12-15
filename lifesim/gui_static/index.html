@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Life Money Simulator</title>
+  <title>TimeIsMoneySim</title>
   <link rel="stylesheet" href="/theme.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -11,26 +11,30 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <img src="/icon.png" alt="Life Money Simulator Icon" width="32" height="32" />
+        <img src="/icon.png" alt="TimeIsMoneySim Icon" width="32" height="32" />
         <div>
-          <h1>Life Money Simulator</h1>
+          <h1>TimeIsMoneySim</h1>
           <p class="subtitle">Deterministic daily cashflow, Scenario Studio, Monte Carlo, and comparison modeling</p>
         </div>
       </div>
 
-      <nav class="workspace-tabs" aria-label="Primary Workspaces">
-        <button type="button" class="tab-btn active" data-testid="workspace.dashboard_tab">Dashboard</button>
-        <button type="button" class="tab-btn" data-testid="workspace.studio_tab">Scenario Studio</button>
-        <button type="button" class="tab-btn" data-testid="workspace.compare_tab">Compare Scenarios</button>
+      <nav class="workspace-tabs" role="tablist" aria-label="Primary Workspaces">
+        <button id="workspace.dashboard_tab" type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panelDashboard" tabindex="0" data-testid="workspace.dashboard_tab">Dashboard</button>
+        <button id="workspace.studio_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelStudio" tabindex="-1" data-testid="workspace.studio_tab">Scenario Studio</button>
+        <button id="workspace.compare_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelCompare" tabindex="-1" data-testid="workspace.compare_tab">Compare Scenarios</button>
         <button type="button" class="btn-secondary" data-testid="header.theme_toggle">Light Theme</button>
       </nav>
     </header>
 
-    <div id="statusBanner" class="status-banner" role="status" aria-live="polite">
-      Select a scenario or configure accounts in Scenario Studio to compute balances and projections.
+    <div class="status-row">
+      <div id="statusBanner" class="status-banner" role="status" aria-live="polite">
+        Select a scenario or configure accounts in Scenario Studio to compute balances and projections.
+      </div>
+      <progress id="mcProgress" class="mc-progress" data-testid="mc.progress" max="100" value="0" hidden></progress>
     </div>
 
-    <main id="panelDashboard" class="workspace-panel">
+    <main>
+    <section id="panelDashboard" class="workspace-panel" role="tabpanel" aria-labelledby="workspace.dashboard_tab">
       <section class="card controls-bar">
         <label class="control-group" for="scenario.select">
           <span>Scenario</span>
@@ -38,13 +42,13 @@
         </label>
         <label class="control-group" for="scenario.days_input">
           <span>Days</span>
-          <input id="scenario.days_input" type="number" onwheel="this.blur()" min="30" max="18250" value="365" data-testid="scenario.days_input" />
+          <input id="scenario.days_input" type="number" onwheel="this.blur()" min="1" max="36500" value="365" data-testid="scenario.days_input" />
         </label>
-        <button type="button" class="btn-primary" data-testid="sim.run_btn">Run Simulation</button>
-        <button type="button" class="btn-secondary" data-testid="sim.montecarlo_btn">Monte Carlo</button>
-        <button type="button" class="btn-secondary" data-testid="sim.sensitivity_btn">Sensitivity</button>
+        <button type="button" class="btn-primary" data-busy-lock data-testid="sim.run_btn">Run Simulation</button>
+        <button type="button" class="btn-secondary" data-busy-lock data-testid="sim.montecarlo_btn">Monte Carlo</button>
+        <button type="button" class="btn-secondary" data-busy-lock data-testid="sim.sensitivity_btn">Sensitivity</button>
         <button type="button" class="btn-secondary" data-testid="sim.export_btn">Export CSV</button>
-        <button type="button" class="btn-secondary" data-testid="sim.export_png_btn">Export PNG</button>
+        <button type="button" class="btn-secondary" data-busy-lock data-testid="sim.export_png_btn">Export PNG</button>
       </section>
 
       <section class="kpi-grid" aria-label="Simulation Summary Metrics">
@@ -66,29 +70,43 @@
         </article>
       </section>
 
-      <section class="chart-tabs" aria-label="Analytics Views">
-        <button type="button" class="tab-btn active" data-testid="charts.balances_tab">Account Balances</button>
-        <button type="button" class="tab-btn" data-testid="charts.networth_tab">Net Worth Stack</button>
-        <button type="button" class="tab-btn" data-testid="charts.cashflow_tab">Monthly Cashflow</button>
-        <button type="button" class="tab-btn" data-testid="charts.analytics_tab">Monte Carlo / Tornado</button>
-        <button type="button" class="tab-btn" data-testid="charts.comparison_tab">Scenario Comparison</button>
+      <section class="chart-tabs" role="tablist" aria-label="Analytics Views">
+        <button id="charts.balances_tab" type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="chartSvgHost" tabindex="0" data-testid="charts.balances_tab">Account Balances</button>
+        <button id="charts.networth_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="chartSvgHost" tabindex="-1" data-testid="charts.networth_tab">Net Worth Stack</button>
+        <button id="charts.cashflow_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="chartSvgHost" tabindex="-1" data-testid="charts.cashflow_tab">Monthly Cashflow</button>
+        <button id="charts.analytics_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="chartSvgHost" tabindex="-1" data-testid="charts.analytics_tab">Monte Carlo / Tornado</button>
+        <button id="charts.comparison_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="chartSvgHost" tabindex="-1" data-testid="charts.comparison_tab">Scenario Comparison</button>
       </section>
 
       <section class="card chart-card">
-        <div id="chartSvgHost" class="svg-chart-host" hidden></div>
+        <div id="chartSvgHost" class="svg-chart-host" role="tabpanel" hidden></div>
         <img id="chartImage" class="chart-img" alt="Simulation Projection Chart" hidden />
-        <p id="chartEmptyState" class="muted">Charts appear here after running a simulation, Monte Carlo sweep, comparison, or sensitivity analysis.</p>
+        <p id="chartEmptyState" class="muted">Pick a scenario and click Run.</p>
       </section>
 
       <section class="card">
-        <h2>Transaction Ledger Preview</h2>
+        <div class="section-head">
+          <h2>Transaction Ledger Preview</h2>
+          <label class="check-row" for="ledger.hide_daily">
+            <input id="ledger.hide_daily" type="checkbox" checked data-testid="ledger.hide_daily" />
+            <span>Hide daily growth rows</span>
+          </label>
+        </div>
         <div id="ledgerHost" class="table-wrap">
           <p class="muted">No ledger rows loaded yet.</p>
         </div>
       </section>
-    </main>
+    </section>
 
-    <main id="panelStudio" class="workspace-panel" hidden>
+    <section id="panelStudio" class="workspace-panel" role="tabpanel" aria-labelledby="workspace.studio_tab" hidden>
+      <div id="studioRestoreBar" class="studio-restore" hidden>
+        <span>Restored your last Studio session.</span>
+        <button type="button" class="btn-secondary" data-testid="studio.start_fresh">Start fresh</button>
+      </div>
+      <div id="studioUndoToast" class="studio-toast" role="status" aria-live="polite" hidden>
+        <span id="studioUndoText"></span>
+        <button type="button" class="btn-secondary" data-testid="studio.undo">Undo</button>
+      </div>
       <section class="card controls-bar">
         <label class="control-group" for="studio.start_input">
           <span>Start Date</span>
@@ -96,7 +114,7 @@
         </label>
         <label class="control-group" for="studio.days_input">
           <span>Horizon (Days)</span>
-          <input id="studio.days_input" type="number" onwheel="this.blur()" min="30" max="18250" value="365" data-testid="studio.days_input" />
+          <input id="studio.days_input" type="number" onwheel="this.blur()" min="1" max="36500" value="365" data-testid="studio.days_input" />
         </label>
         <label class="control-group" for="studio.seed_input">
           <span>Random Seed</span>
@@ -106,7 +124,7 @@
         <button type="button" class="btn-secondary" data-testid="studio.import_yaml_btn">Import YAML</button>
         <input id="studio.yaml_file_input" type="file" accept=".yaml,.yml" class="sr-only-input" data-testid="studio.yaml_file_input" aria-label="Import YAML File" />
         <button type="button" class="btn-secondary" data-testid="studio.download_yaml_btn">Download YAML</button>
-        <button type="button" class="btn-primary" data-testid="studio.run_custom_btn">Simulate Studio Scenario</button>
+        <button type="button" class="btn-primary" data-busy-lock data-testid="studio.run_custom_btn">Simulate Studio Scenario</button>
       </section>
 
       <section class="card">
@@ -144,16 +162,16 @@
         <div id="studioEventsHost" class="table-wrap"></div>
         <div id="studioPoliciesHost" class="table-wrap policies-host"></div>
       </section>
-    </main>
+    </section>
 
-    <main id="panelCompare" class="workspace-panel" hidden>
+    <section id="panelCompare" class="workspace-panel" role="tabpanel" aria-labelledby="workspace.compare_tab" hidden>
       <section class="card">
         <div class="section-head">
           <h2>Multi-Scenario Comparison</h2>
-          <button type="button" class="btn-primary" data-testid="compare.run_btn">Run Comparison</button>
+          <button type="button" class="btn-primary" data-busy-lock data-testid="compare.run_btn">Run Comparison</button>
         </div>
         <div id="compareScenariosHost" class="checkbox-grid"></div>
-        <label class="studio-check-label">
+        <label class="check-row" for="compare.include_studio_toggle">
           <input id="compare.include_studio_toggle" type="checkbox" data-testid="compare.include_studio_toggle" />
           <span>Include current Scenario Studio configuration</span>
         </label>
@@ -171,8 +189,45 @@
           <p class="muted">No comparison run yet.</p>
         </div>
       </section>
+    </section>
     </main>
+
+    <footer class="app-footer" data-testid="app.footer">
+      <span id="footerSummary">TimeIsMoneySim v0.2.0 | US federal tax tables: 2025 | Estimates for learning and planning. Not financial, tax or investment advice. | Your scenarios stay on this computer.</span>
+      <div class="controls-bar">
+        <button type="button" class="btn-link" data-testid="app.assumptions">Assumptions and limits</button>
+        <button type="button" class="btn-secondary" data-testid="app.quit" hidden>Quit</button>
+      </div>
+    </footer>
   </div>
+
+  <dialog id="assumptionsDialog" class="app-dialog" aria-labelledby="assumptionsTitle">
+    <h2 id="assumptionsTitle">Assumptions and limits</h2>
+    <ul>
+      <li>US federal income tax only, using the tax year shown in the footer. Scenarios without a taxes section use 2025 single-filer withholding.</li>
+      <li>Tax brackets do not rise with inflation during a multi-year run.</li>
+      <li>State tax is a flat rate or brackets that you enter. There are no state presets.</li>
+      <li>The 2026 state and local tax deduction cap is applied without its high-income phase-down.</li>
+      <li>Health insurance credits and Social Security benefits are simplified estimates.</li>
+      <li>Investment returns are the fixed or random rates set in the scenario. There is no historical market data.</li>
+      <li>Monte Carlo runs 100 trials. The shaded band is the 10th to 90th percentile.</li>
+      <li>Amounts are US dollars and are not adjusted for inflation unless the scenario says so.</li>
+      <li>This is not financial, tax or investment advice.</li>
+    </ul>
+    <div class="dialog-actions">
+      <button id="app.assumptions_close" type="button" class="btn-primary" data-testid="app.assumptions_close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirmDialog" class="app-dialog" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle">Confirm action</h2>
+    <p id="confirmMessage">Replace the current Studio scenario? Your edits will be lost.</p>
+    <div class="dialog-actions">
+      <button id="studio.confirm_cancel" type="button" class="btn-secondary" data-testid="studio.confirm_cancel">Cancel</button>
+      <button id="studio.confirm_ok" type="button" class="btn-primary" data-testid="studio.confirm_ok">Replace</button>
+    </div>
+  </dialog>
+
   <script src="/app.js"></script>
 </body>
 </html>

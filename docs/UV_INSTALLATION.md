@@ -1,6 +1,14 @@
 # Developer `uv` Installation Guide
 
-> **For Everyday Users**: You do **not** need `uv`, Python, or any command-line tool to use Life Money Simulator. Download the standalone desktop app directly from the [Download Table](../README.md#download).
+> **For Everyday Users**: You do **not** need `uv`, Python, or any command-line tool to use TimeIsMoneySim. Download the standalone desktop app directly from the [Download Table](../README.md#download).
+
+## Run Without Downloading a Binary
+
+Run the desktop GUI directly from source with `uvx` (useful on Intel Macs or systems where you prefer running Python source directly):
+
+```bash
+uvx --from git+https://github.com/DontKwo/time-is-money-sim lifesim-gui
+```
 
 Developers running simulation tests, building executables with PyInstaller, or running the strict repository linter use [Astral `uv`](https://docs.astral.sh/uv/) for deterministic Python environment management.
 

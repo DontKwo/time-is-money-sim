@@ -97,13 +97,13 @@ select:focus-visible {
 }
 
 .btn-primary {
-  background-color: var(--accent);
+  background-color: var(--accent-fill);
   color: var(--on-accent);
-  border-color: var(--accent);
+  border-color: var(--accent-fill);
 }
 
 .btn-primary:hover {
-  background-color: var(--accent-hover);
+  background-color: var(--accent-fill-hover);
 }
 
 .btn-secondary {
@@ -111,12 +111,45 @@ select:focus-visible {
   color: var(--text-primary);
 }
 
+.btn-link {
+  background: transparent;
+  border: var(--px-1) solid transparent;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  padding: var(--px-6) var(--px-10);
+  min-height: var(--px-44);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--px-10);
+}
+
 .status-banner {
+  flex: 1 1 var(--px-260);
   padding: var(--px-12) var(--px-16);
   background-color: var(--bg-surface);
   border: var(--px-1) solid var(--border);
   border-radius: var(--px-10);
   color: var(--text-secondary);
+}
+
+.status-banner.is-error {
+  background-color: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+
+.mc-progress {
+  width: var(--px-220);
+  height: var(--px-16);
 }
 
 .kpi-grid {
@@ -157,9 +190,9 @@ select:focus-visible {
 }
 
 .tab-btn.active {
-  background-color: var(--accent);
+  background-color: var(--accent-fill);
   color: var(--on-accent);
-  border-color: var(--accent);
+  border-color: var(--accent-fill);
 }
 
 .chart-img {
@@ -234,6 +267,15 @@ td {
   width: 100%;
 }
 
+.studio-input:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.studio-input[aria-invalid="true"] {
+  border-color: var(--error-border);
+}
+
 .sr-only-input {
   display: none;
 }
@@ -241,16 +283,74 @@ td {
 .checkbox-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--px-12);
+  gap: var(--px-10);
   margin: var(--px-10) 0;
 }
 
+.check-row,
 .studio-check-label {
   display: inline-flex;
   align-items: center;
-  gap: var(--px-8);
+  gap: var(--px-10);
   min-height: var(--px-44);
+  padding: 0 var(--px-12);
   cursor: pointer;
+}
+
+.check-row input[type="checkbox"] {
+  width: var(--px-18);
+  height: var(--px-18);
+  margin: 0;
+  cursor: pointer;
+}
+
+.studio-restore,
+.studio-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--px-10);
+  padding: var(--px-10) var(--px-14);
+  background-color: var(--bg-surface);
+  border: var(--px-1) solid var(--border);
+  border-radius: var(--px-10);
+  color: var(--text-secondary);
+}
+
+.app-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--px-10);
+  padding: var(--px-12) var(--px-16);
+  background-color: var(--bg-surface);
+  border: var(--px-1) solid var(--border);
+  border-radius: var(--px-10);
+  font-size: var(--px-13);
+  color: var(--text-muted);
+}
+
+.app-dialog {
+  max-width: var(--px-520);
+  width: calc(100% - var(--px-24));
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: var(--px-1) solid var(--border);
+  border-radius: var(--px-12);
+  padding: var(--px-18);
+}
+
+.app-dialog::backdrop {
+  background-color: var(--shadow-color);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--px-10);
+  margin-top: var(--px-16);
 }
 
 .svg-chart-host {
@@ -373,4 +473,50 @@ td {
 
 .policies-host {
   margin-top: var(--px-12);
+}
+
+@media (max-width: 720px) {
+  .svg-chart-wrap {
+    overflow-x: auto;
+  }
+
+  .svg-chart-svg {
+    min-width: var(--px-640);
+    min-height: var(--px-260);
+  }
+
+  .studio-card-table,
+  .studio-card-table tbody,
+  .studio-card-table tr,
+  .studio-card-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .studio-card-table thead {
+    display: none;
+  }
+
+  .studio-card-table tr {
+    padding: var(--px-10) 0;
+    border-bottom: var(--px-1) solid var(--border);
+  }
+
+  .studio-card-table td {
+    border-bottom: none;
+    padding: var(--px-6) 0;
+  }
+
+  .studio-card-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--px-12);
+    color: var(--text-muted);
+    margin-bottom: var(--px-4);
+  }
+
+  .studio-card-table .studio-input,
+  .studio-card-table button {
+    width: 100%;
+  }
 }

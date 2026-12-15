@@ -11,6 +11,7 @@ from .config import (
     default_single_federal_brackets,
 )
 from .macro import MacroState
+from .tax_tables import get_table
 from .taxes import (
     compute_fica_cents,
     compute_progressive_tax_cents,
@@ -322,7 +323,12 @@ def process_paycheck(
     else:
         periods = _infer_pay_periods(paycheck)
         annual_projected = taxable_period_wages_cents * periods
-        std_ded_dollars = tax_config.standard_deduction if tax_config and tax_config.standard_deduction else 15000.0
+        if tax_config and tax_config.standard_deduction:
+            std_ded_dollars = tax_config.standard_deduction
+        elif tax_config:
+            std_ded_dollars = float(get_table(tax_config.tax_year).standard_deduction[tax_config.filing_status])
+        else:
+            std_ded_dollars = 15000.0
         std_ded_cents = int(round(std_ded_dollars * 100.0))
         fed_brackets = tax_config.federal_brackets if tax_config else default_single_federal_brackets()
         annual_fed_tax = compute_progressive_tax_cents(max(0, annual_projected - std_ded_cents), fed_brackets)
