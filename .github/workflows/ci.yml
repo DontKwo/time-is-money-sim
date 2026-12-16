@@ -150,7 +150,7 @@ jobs:
           Copy-Item build\pyi-dist\TimeIsMoneySim-Windows.exe release-assets\TimeIsMoneySim-Windows.exe
 
       - name: Upload Windows Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-package
           path: release-assets/TimeIsMoneySim-Windows.exe
@@ -187,7 +187,7 @@ jobs:
           (cd build/pyi-dist && zip -r ../../release-assets/TimeIsMoneySim-macOS.zip TimeIsMoneySim.app)
 
       - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-package
           path: release-assets/TimeIsMoneySim-macOS.zip
@@ -225,7 +225,7 @@ jobs:
           tar -czf release-assets/TimeIsMoneySim-Linux.tar.gz -C build/pyi-dist TimeIsMoneySim-Linux
 
       - name: Upload Linux Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-package
           path: release-assets/TimeIsMoneySim-Linux.tar.gz
