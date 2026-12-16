@@ -2,7 +2,7 @@ annotated-types==0.8.0
 contourpy==1.4.0
 cycler==0.12.1
 fonttools==4.68.0
-greenlet==3.3.2
+greenlet==3.5.6
 iniconfig==2.3.1
 kiwisolver==1.5.1
 matplotlib==3.11.2
