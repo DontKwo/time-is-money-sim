@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Time Is Money Sim
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -30,7 +30,7 @@ jobs:
           python-version: "3.13"
 
       - name: Checkout ai-dev-tools
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
           ref: a783f20d82bc1e4a3b52aee911af5582318b66fd
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
         with:
@@ -106,7 +106,7 @@ jobs:
       TIMS_UI: "1"
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
         with:
@@ -122,7 +122,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
@@ -160,7 +160,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
@@ -197,7 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
@@ -240,7 +240,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download Release Artifacts
         uses: actions/download-artifact@v4
@@ -303,7 +303,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
 
@@ -313,7 +313,7 @@ jobs:
           python-version: "3.13"
 
       - name: Checkout ai-dev-tools
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
           ref: a783f20d82bc1e4a3b52aee911af5582318b66fd
