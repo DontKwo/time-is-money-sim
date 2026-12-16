@@ -1,4 +1,4 @@
-"""Tests for Life Money Simulator desktop WebView server, Studio, comparison, and simulation APIs."""
+"""Tests for TimeIsMoneySim desktop WebView server, Studio, comparison, and simulation APIs."""
 
 from __future__ import annotations
 

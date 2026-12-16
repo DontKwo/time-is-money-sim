@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 from .config import ScenarioModel, RateStepModel
@@ -103,7 +103,11 @@ class MonteCarloResult:
     summary_metrics: Dict[str, Any] = field(default_factory=dict)
 
 
-def run_monte_carlo(scenario: ScenarioModel, num_runs: int = 500) -> MonteCarloResult:
+def run_monte_carlo(
+    scenario: ScenarioModel,
+    num_runs: int = 500,
+    progress: Callable[[int, int], None] | None = None,
+) -> MonteCarloResult:
     base_seed = scenario.seed if scenario.seed is not None else 42
     total_days = scenario.days
 
@@ -148,6 +152,9 @@ def run_monte_carlo(scenario: ScenarioModel, num_runs: int = 500) -> MonteCarloR
                 goal_achieved_counts[goal_name] = goal_achieved_counts.get(goal_name, 0) + 1
                 if goal_result["days_to_achieve"] is not None:
                     goal_days_to_achieve[goal_name].append(goal_result["days_to_achieve"])
+
+        if progress is not None:
+            progress(trial_index + 1, num_runs)
 
     percentile_levels = [5, 10, 25, 50, 75, 90, 95]
     percentile_keys = ["p5", "p10", "p25", "p50", "p75", "p90", "p95"]

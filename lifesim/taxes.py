@@ -1,5 +1,6 @@
 from typing import List, Tuple
 from lifesim.config import TaxBracket, TaxConfigModel
+from lifesim.tax_tables import get_table
 
 
 class YearTaxAccumulator:
@@ -111,25 +112,19 @@ def compute_april_settlement_cents(
     config: TaxConfigModel,
     inflation_index: float = 1.0,
 ) -> int:
-    # Resolve standard deduction based on filing status
+    # Resolve standard deduction and SALT cap from tax table unless explicitly configured
+    table = get_table(config.tax_year)
     if config.standard_deduction is not None:
         standard_deduction_dollars = config.standard_deduction
-    elif config.filing_status == "married_joint":
-        standard_deduction_dollars = 30000.0
-    elif config.filing_status == "head_of_household":
-        standard_deduction_dollars = 22500.0
     else:
-        standard_deduction_dollars = 15000.0
+        standard_deduction_dollars = float(table.standard_deduction[config.filing_status])
 
     standard_deduction_cents = int(round(standard_deduction_dollars * 100.0))
 
-    # Resolve SALT deduction cap based on configuration or filing status
     if config.salt_cap is not None:
         salt_cap_cents = int(round(config.salt_cap * 100.0))
-    elif config.filing_status == "married_separate":
-        salt_cap_cents = 500_000
     else:
-        salt_cap_cents = 1_000_000
+        salt_cap_cents = table.salt_cap[config.filing_status] * 100
 
     allowable_salt_cents = min(salt_cap_cents, tax_state.ytd_property_tax_cents)
     itemized_deductions_cents = tax_state.ytd_mortgage_interest_cents + allowable_salt_cents

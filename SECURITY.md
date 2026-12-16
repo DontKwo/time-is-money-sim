@@ -10,11 +10,15 @@
 Official executables are distributed exclusively from the primary `DontKwo/time-is-money-sim` repository on GitHub (`main` branch and official [Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest)).
 
 - **Fork Safety Warning**: Do **not** download or run executables from forked repositories or third-party mirrors unless you have verified the source code yourself and confirmed they contain no malware. Only `DontKwo/time-is-money-sim` `main` builds are maintained by the author.
-- **OS Security Prompts**: Because Life Money Simulator is published independently without paid commercial code-signing certificates, Windows SmartScreen and macOS Gatekeeper may warn that the download is unrecognized or potentially unsafe. Review [Desktop Installation Guide](docs/INSTALLATION.md) and bypass security prompts strictly at your own discretion.
+- **OS Security Prompts**: Because TimeIsMoneySim is published independently without paid commercial code-signing certificates, Windows SmartScreen and macOS Gatekeeper may warn that the download is unrecognized or potentially unsafe. Review [Desktop Installation Guide](docs/INSTALLATION.md) and bypass security prompts strictly at your own discretion.
+
+## Loopback Server Scope
+
+The desktop application runs a local HTTP server bound strictly to loopback (`127.0.0.1`) on an ephemeral port, refuses requests whose `Host` or `Origin` is not loopback, enforces JSON content type and a 1 MB request cap on `POST` endpoints, and writes only application preferences and logs inside the per-user application data folder.
 
 ## Warranty & Financial Disclaimer
 
-Life Money Simulator is an educational personal finance simulator. It does **not** provide financial, investment, tax, legal, or retirement advice. It is provided "AS IS" under the [MIT License](LICENSE), without warranty of any kind. The author assumes zero liability for financial decisions or damages arising from using this software. You use this software entirely at your own risk and discretion.
+TimeIsMoneySim is an educational personal finance simulator. It does **not** provide financial, investment, tax, legal, or retirement advice. It is provided "AS IS" under the [MIT License](LICENSE), without warranty of any kind. The author assumes zero liability for financial decisions or damages arising from using this software. You use this software entirely at your own risk and discretion.
 
 ## Reporting a Vulnerability
 

@@ -115,3 +115,7 @@ goals:
   - name: "Reach 650k Net Worth"
     kind: net_worth
     target_amount: 650000.0
+
+taxes:
+  enabled: false
+  tax_year: 2026

@@ -1,6 +1,6 @@
 # Desktop Installation Guide
 
-Install and run Life Money Simulator without Python or command-line tools.
+Install and run TimeIsMoneySim without Python or command-line tools.
 
 ---
 
@@ -17,6 +17,8 @@ Install and run Life Money Simulator without Python or command-line tools.
 
 ### macOS
 
+Built for Apple Silicon (M1 or later). Intel Macs: run from source with `uv`, see the [Developer uv Installation Guide](UV_INSTALLATION.md).
+
 1. Download `TimeIsMoneySim-macOS.zip` from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 2. Unzip the archive and drag **`TimeIsMoneySim.app`** into **Applications**.
 3. On macOS Sonoma and Sequoia, approve independently published apps in **System Settings**:
@@ -26,15 +28,35 @@ Install and run Life Money Simulator without Python or command-line tools.
 
 ### Linux
 
+Needs Chrome, Chromium, or Edge for the app window. Without one installed, the app opens in your default browser and displays a **Quit** button in the footer.
+
 1. Download `TimeIsMoneySim-Linux.tar.gz` from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 2. Extract the archive (`tar -xzf TimeIsMoneySim-Linux.tar.gz`).
 3. Ensure executable permissions (`chmod +x TimeIsMoneySim-Linux`) and launch the binary.
 
 ---
 
+## Verifying a Download
+
+Every release includes `SHA256SUMS.txt` and `TimeIsMoneySim-sbom.spdx.json`. Check the SHA-256 hash before launching an executable:
+
+```powershell
+Get-FileHash TimeIsMoneySim-Windows.exe -Algorithm SHA256
+```
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+```bash
+shasum -a 256 TimeIsMoneySim-macOS.zip
+```
+
+---
+
 ## Safety & Authenticity Warning
 
-- **Official `main` Releases Only**: Download Life Money Simulator exclusively from [DontKwo/time-is-money-sim Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
+- **Official `main` Releases Only**: Download TimeIsMoneySim exclusively from [DontKwo/time-is-money-sim Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 - **Fork Warning**: Never download builds from forked repositories unless you have verified the source code yourself and know they do not contain malware. Only official `main` releases are maintained by the author, and I make no promises.
 - **Bypassing Security Prompts**: Because independent open-source executables do not carry paid commercial signing certificates, Windows and macOS will warn that the app is unrecognized or potentially unsafe. Bypassing these warnings is strictly at your own discretion, and the software is provided "AS IS" with zero liability.
 

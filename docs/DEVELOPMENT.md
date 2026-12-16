@@ -1,6 +1,6 @@
 # Developer Guide
 
-Set up, test, lint, and package Life Money Simulator across Windows, macOS, and Linux.
+Set up, test, lint, and package TimeIsMoneySim across Windows, macOS, and Linux.
 
 ## Prerequisites
 
@@ -43,13 +43,17 @@ uv run --no-project --python ".venv/bin/python" python -m lifesim.gui --self-tes
 
 ## Verification & Linting
 
-Run unit tests, GUI self-test, strict linter, and markdown link validation before pushing:
+Run unit tests, coverage verification, browser UI tests, GUI self-test, wheel smoke check, strict linter, and markdown link validation before pushing:
 
 ```bash
-.\.venv\Scripts\python.exe -m pytest -q
-uv run --no-project python ../ai-dev-tools/scripts/claudemd_linter.py . --level strict --full
+uv run --no-project --python ".venv/Scripts/python.exe" python -m pytest -q --cov=lifesim --cov-report=term-missing:skip-covered --cov-fail-under=85
+TIMS_UI=1 uv run --no-project --python ".venv/Scripts/python.exe" python -m pytest -q tests/ui
+uv build --wheel
+uv run --no-project python ../ai-dev-tools/scripts/ai_linter.py . --level strict --full
 uv run --no-project python ../ai-dev-tools/scripts/link_checker.py .
 ```
+
+Releases are published by pushing an annotated SemVer tag (`vX.Y.Z`) matching `pyproject.toml` and `lifesim/__init__.py`.
 
 ---
 

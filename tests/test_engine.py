@@ -1,3 +1,4 @@
+from pathlib import Path
 import os
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ from lifesim.engine import run
 from lifesim.rng import derive_rng
 from lifesim.schedule import should_fire
 
-def test_schedule_monthly():
+def test_schedule_monthly() -> None:
     schedule = ScheduleModel(monthly=15)
     start_date = date(2026, 1, 1)
 
@@ -24,7 +25,7 @@ def test_schedule_monthly():
     assert should_fire(schedule, date(2026, 1, 16), start_date) == False
     assert should_fire(schedule, date(2026, 2, 15), start_date) == True
 
-def test_schedule_weekly():
+def test_schedule_weekly() -> None:
     schedule = ScheduleModel(weekly='fri')
     start_date = date(2026, 1, 1) # Thursday
 
@@ -33,7 +34,7 @@ def test_schedule_weekly():
     assert should_fire(schedule, date(2026, 1, 9), start_date) == True # Next Friday
 
 
-def test_schedule_date_bounds():
+def test_schedule_date_bounds() -> None:
     schedule = ScheduleModel(
         weekly='fri',
         start=date(2026, 1, 9),
@@ -47,14 +48,14 @@ def test_schedule_date_bounds():
     assert should_fire(schedule, date(2026, 1, 23), start_date) == False
 
 
-def test_amount_gas_estimate():
+def test_amount_gas_estimate() -> None:
     amount = AmountModel(
         gas_estimate=GasEstimate(mpg=25.0, cost_per_gallon=3.5, miles_per_period=250.0)
     )
     amount_cents = get_amount(amount)
     assert amount_cents == 3500 # 250 / 25 * 3.5 = 35.00 -> 3500 cents
 
-def test_amount_gas_estimate_zero_or_negative_mpg():
+def test_amount_gas_estimate_zero_or_negative_mpg() -> None:
     amount = AmountModel(
         gas_estimate=GasEstimate(mpg=0.0, cost_per_gallon=3.5, miles_per_period=250.0)
     )
@@ -67,14 +68,14 @@ def test_amount_gas_estimate_zero_or_negative_mpg():
     amount_cents_2 = get_amount(amount2)
     assert amount_cents_2 == 0
 
-def test_amount_grocery_estimate():
+def test_amount_grocery_estimate() -> None:
     amount = AmountModel(
         grocery_estimate=GroceryEstimate(people=3, cost_per_person_per_period=100.0)
     )
     amount_cents = get_amount(amount)
     assert amount_cents == 30000
 
-def test_amount_distributions():
+def test_amount_distributions() -> None:
     rng = np.random.default_rng(42)
     amount = AmountModel(normal=[100.0, 10.0])
     amount_cents = get_amount(amount, rng)
@@ -89,7 +90,7 @@ def test_amount_distributions():
     amount_cents_lognormal = get_amount(amount_lognormal, rng)
     assert isinstance(amount_cents_lognormal, int)
 
-def test_include_exclude_logic(tmp_path):
+def test_include_exclude_logic(tmp_path: Path) -> None:
     # Create mock defaults
     defaults_dir = tmp_path / "defaults"
     defaults_dir.mkdir()
@@ -133,7 +134,7 @@ flows: []
     finally:
         os.chdir(orig_dir)
 
-def test_engine_run():
+def test_engine_run() -> None:
     scenario = load_scenario('scenarios/example_mvp.yaml')
     ledger = run(scenario)
     df = ledger.to_df()
@@ -154,7 +155,7 @@ def test_engine_run():
     # Paycheck Jan 2: +2000 -> 3200.
     assert paycheck_tx.iloc[0]['balance'] == 3200.0
 
-def test_overdraft_limit(tmp_path):
+def test_overdraft_limit(tmp_path: Path) -> None:
     scenario_file = tmp_path / "scenario_od_limit.yaml"
     with open(scenario_file, "w") as f:
         f.write("""
@@ -184,7 +185,7 @@ flows:
     finally:
         os.chdir(orig_dir)
 
-def test_overdraft_fee(tmp_path):
+def test_overdraft_fee(tmp_path: Path) -> None:
     scenario_file = tmp_path / "scenario_od_fee.yaml"
     with open(scenario_file, "w") as f:
         f.write("""
@@ -226,7 +227,7 @@ flows:
         os.chdir(orig_dir)
 
 
-def test_auto_transfer_covers_expense_shortfall(tmp_path):
+def test_auto_transfer_covers_expense_shortfall(tmp_path: Path) -> None:
     scenario_file = tmp_path / "scenario_auto_transfer.yaml"
     scenario_file.write_text("""
 start: 2026-01-01
@@ -257,7 +258,7 @@ flows:
     assert df[df['account'] == 'investments'].iloc[-1]['balance'] == 75.0
 
 
-def test_account_growth_compounds_to_annual_rate(tmp_path):
+def test_account_growth_compounds_to_annual_rate(tmp_path: Path) -> None:
     scenario_file = tmp_path / "scenario_growth.yaml"
     scenario_file.write_text("""
 start: 2026-01-01
@@ -278,7 +279,7 @@ flows: []
     assert growth.iloc[-1]['balance'] == pytest.approx(106.0, abs=0.02)
 
 
-def test_schedule_yearly():
+def test_schedule_yearly() -> None:
     schedule = ScheduleModel(yearly={'month': 2, 'day': 29})
     start_date = date(2023, 1, 1)
 
@@ -440,7 +441,7 @@ def test_end_to_end_accounting_conservation() -> None:
     assert len(ledger.goal_results) == 1
     assert ledger.goal_results[0]["name"] == "Reach 10k Liquid"
 
-def test_rmd_calculation_and_withdrawal():
+def test_rmd_calculation_and_withdrawal() -> None:
     # Born 1950 (RMD age 72).
     # Turn 72 in 2022. RMD starts year 2022.
 

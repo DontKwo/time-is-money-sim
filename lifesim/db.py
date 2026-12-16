@@ -4,6 +4,13 @@ from typing import List, Dict, Any
 from .ledger import Ledger
 
 
+def _build_insert_sql(table_name: str, columns: List[str]) -> str:
+    """Return an INSERT statement with quoted identifiers and bound value placeholders."""
+    quoted_columns = ", ".join('"' + column_name + '"' for column_name in columns)
+    placeholders = ", ".join(["?"] * len(columns))
+    return f"INSERT INTO {table_name} ({quoted_columns}) VALUES ({placeholders})"
+
+
 def export_ledger_to_sqlite(ledger: Ledger, db_path: str) -> None:
     # Ensure destination directory exists before connecting.
     target_path = Path(db_path)
@@ -79,9 +86,7 @@ def export_ledger_to_sqlite(ledger: Ledger, db_path: str) -> None:
 
     # Insert daily records with dynamic account balance values.
     all_daily_columns = fixed_fields + account_names
-    quoted_columns = [f'"{column_name}"' for column_name in all_daily_columns]
-    placeholders = ", ".join(["?"] * len(all_daily_columns))
-    insert_daily_sql = f"INSERT INTO daily_records ({', '.join(quoted_columns)}) VALUES ({placeholders})"
+    insert_daily_sql = _build_insert_sql("daily_records", all_daily_columns)
 
     daily_rows: List[tuple] = []
     for daily_entry in ledger.daily_records:

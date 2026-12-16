@@ -1,59 +1,272 @@
-"""WebView desktop host and local loopback HTTP server for Life Money Simulator."""
+"""WebView desktop host and local loopback HTTP server for TimeIsMoneySim."""
 
 from __future__ import annotations
 
 import argparse
 import base64
+import ctypes
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import math
 import mimetypes
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
+import traceback
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 import urllib.request
 import webbrowser
 
+from pydantic import ValidationError
 import yaml
 
+from lifesim import __version__
 from lifesim.analysis import monthly_rollup_df
 from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.config import ScenarioModel, load_scenario
 from lifesim.engine import run
 from lifesim.montecarlo import run_monte_carlo
-from lifesim.plots import (
-    plot_balances,
-    plot_monte_carlo_fan,
-    plot_monthly_cashflow,
-    plot_net_worth_stack,
-    plot_scenario_comparison,
-    plot_sensitivity_tornado,
-)
+from lifesim.tax_tables import supported_years
+
+MAX_SIM_DAYS = 36_500
+MAX_BODY_BYTES = 1_048_576
+MAX_PREFS_BYTES = 512_000
+BROWSER_IDLE_TIMEOUT_SEC = 300.0
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_PROGRESS_LOCK = threading.Lock()
+_PROGRESS: dict[str, tuple[int, int]] = {}
+_PREFS_LOCK = threading.Lock()
+_PLOT_LOCK = threading.Lock()
+_APP_LOGGER: logging.Logger | None = None
+_SCENARIO_TITLES = {
+    "example_401k_match.yaml": "401(k) Match",
+    "example_credit_and_hysa.yaml": "Credit Card and Savings",
+    "example_debt_payoff.yaml": "Debt Payoff",
+    "example_fire_lifecycle.yaml": "FIRE Lifecycle",
+    "template_coast_fire.yaml": "Coast FIRE",
+    "template_house_downpayment_buy.yaml": "House: Save and Buy",
+    "template_house_vs_invest_rent.yaml": "House vs. Rent and Invest",
+    "template_new_grad_payoff.yaml": "New Grad Debt Payoff",
+    "template_roth_conversion_ladder.yaml": "Roth Conversion Ladder",
+}
+_FIXTURE_SCENARIOS = frozenset({"example_mvp.yaml", "example_transfer.yaml"})
+
+
+class RequestRejected(Exception):
+    """Refused HTTP request paired with its status code."""
+
+    def __init__(self, status: HTTPStatus, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class GuiHttpServer(ThreadingHTTPServer):
+    """Loopback server tracking launch mode and last request time."""
+
+    def __init__(self, server_address: tuple[str, int], handler_cls: Any, app_mode: str = "app-window") -> None:
+        self.app_mode = app_mode
+        self.last_activity = time.monotonic()
+        self._activity_lock = threading.Lock()
+        super().__init__(server_address, handler_cls)
+
+    def touch_activity(self) -> None:
+        """Update the monotonic timestamp of the latest HTTP request."""
+        with self._activity_lock:
+            self.last_activity = time.monotonic()
+
+    def idle_seconds(self) -> float:
+        """Return elapsed seconds since the latest HTTP request."""
+        with self._activity_lock:
+            return time.monotonic() - self.last_activity
+
+
+def parse_days(raw_days: Any) -> int | None:
+    """Return a validated day count, or None when no value was sent."""
+    if raw_days is None or raw_days == "":
+        return None
+    if isinstance(raw_days, bool) or not isinstance(raw_days, (int, float, str)):
+        raise ValueError("Days must be a whole number.")
+    try:
+        number = float(raw_days)
+    except ValueError:
+        raise ValueError("Days must be a whole number.") from None
+    if not math.isfinite(number) or number != int(number):
+        raise ValueError("Days must be a whole number.")
+    if number < 1 or number > MAX_SIM_DAYS:
+        raise ValueError(f"Days must be between 1 and {MAX_SIM_DAYS:,}.")
+    return int(number)
+
+
+def _check_horizon(scenario: ScenarioModel) -> None:
+    """Reject scenarios that run longer than MAX_SIM_DAYS."""
+    horizon = scenario.days
+    if horizon is None and scenario.end is not None:
+        horizon = (scenario.end - scenario.start).days + 1
+    if horizon is not None and horizon > MAX_SIM_DAYS:
+        raise ValueError(f"Scenario length must be {MAX_SIM_DAYS:,} days or fewer.")
+
+
+def friendly_error(exc: Exception) -> str:
+    """Turn an exception into plain sentences for the status line."""
+    if isinstance(exc, ValidationError):
+        errors = exc.errors()
+        parts: list[str] = []
+        for err in errors[:5]:
+            where = " > ".join(str(part) for part in err.get("loc", ()))
+            message = str(err.get("msg", "")).removeprefix("Value error, ")
+            parts.append(f"{where}: {message}" if where else message)
+        if len(errors) > 5:
+            parts.append(f"and {len(errors) - 5} more")
+        return "Scenario problem: " + "; ".join(parts)
+    if isinstance(exc, yaml.YAMLError):
+        first_line = str(exc).splitlines()[0] if str(exc) else "invalid syntax"
+        return "The YAML could not be read: " + first_line
+    if isinstance(exc, json.JSONDecodeError):
+        return f"Invalid JSON request: {exc.msg}."
+    if isinstance(exc, (ValueError, FileNotFoundError)):
+        msg = str(exc)
+        if "cannot convert float NaN" in msg or "NaN" in msg:
+            return "Scenario problem: numeric values must be finite numbers."
+        return msg
+    return f"Unexpected error ({type(exc).__name__}). Details are in the log file."
+
+
+def user_data_dir() -> Path:
+    """Return the per-user folder for preferences and logs."""
+    override = os.environ.get("TIMEISMONEYSIM_DATA_DIR")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        local_base = os.environ.get("LOCALAPPDATA")
+        base = Path(local_base) if local_base else Path.home() / "LocalSettings"
+        return base / "TimeIsMoneySim"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "TimeIsMoneySim"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "TimeIsMoneySim"
+
+
+def _prefs_path() -> Path:
+    return user_data_dir() / "prefs.json"
+
+
+def _load_prefs() -> dict[str, Any]:
+    path = _prefs_path()
+    with _PREFS_LOCK:
+        if not path.is_file():
+            return {}
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return loaded if isinstance(loaded, dict) else {}
+
+
+def _save_prefs(updates: dict[str, Any]) -> dict[str, Any]:
+    cleaned: dict[str, Any] = _load_prefs()
+    if "theme" in updates:
+        theme = updates["theme"]
+        if theme not in ("dark", "light"):
+            raise ValueError("Theme must be dark or light.")
+        cleaned["theme"] = theme
+    if "lastScenario" in updates:
+        last_scenario = updates["lastScenario"]
+        if last_scenario is not None and (not isinstance(last_scenario, str) or len(last_scenario) > 200):
+            raise ValueError("Scenario name is invalid.")
+        cleaned["lastScenario"] = last_scenario
+    if "days" in updates:
+        cleaned["days"] = parse_days(updates["days"])
+    if "studio" in updates:
+        studio = updates["studio"]
+        if studio is not None and not isinstance(studio, dict):
+            raise ValueError("Studio state must be an object or null.")
+        cleaned["studio"] = studio
+
+    encoded = json.dumps(cleaned, ensure_ascii=False, indent=2).encode("utf-8")
+    if len(encoded) > MAX_PREFS_BYTES:
+        raise ValueError("Preferences are too large to save.")
+
+    target = _prefs_path()
+    with _PREFS_LOCK:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=target.parent, prefix=".prefs_", suffix=".tmp", delete=False
+        ) as tmp_handle:
+            tmp_handle.write(encoded)
+            tmp_name = tmp_handle.name
+        os.replace(tmp_name, target)
+    return cleaned
+
+
+def _get_app_logger() -> logging.Logger:
+    """Return lazily initialized rotating file logger for unhandled errors."""
+    global _APP_LOGGER
+    log_dir = user_data_dir() / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "app.log"
+    if _APP_LOGGER is not None:
+        for existing in list(_APP_LOGGER.handlers):
+            if isinstance(existing, RotatingFileHandler) and Path(existing.baseFilename) == log_path:
+                return _APP_LOGGER
+            existing.close()
+            _APP_LOGGER.removeHandler(existing)
+    logger = logging.getLogger("timeismoneysim.gui")
+    logger.setLevel(logging.ERROR)
+    logger.propagate = False
+    handler = RotatingFileHandler(log_path, maxBytes=512_000, backupCount=2, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logger.addHandler(handler)
+    _APP_LOGGER = logger
+    return logger
 
 
 def _install_exception_hook() -> None:
     """Install top-level exception hook for desktop GUI error reporting."""
 
     def _log_unhandled(exc_type: type[BaseException], exc_value: BaseException, exc_tb: Any) -> None:
-        del exc_tb
-        sys.stderr.write(f"Unhandled TimeIsMoneySim GUI error ({exc_type.__name__}): {exc_value}\n")
+        logger = _get_app_logger()
+        logger.error("Unhandled error", exc_info=(exc_type, exc_value, exc_tb))
+        if sys.stderr is not None:
+            sys.stderr.write(f"Unhandled TimeIsMoneySim GUI error ({exc_type.__name__}): {exc_value}\n")
+        headless_flags = {"--self-test", "--headless-server", "--screenshot", "--version"}
+        if getattr(sys, "frozen", False) and sys.platform == "win32" and not (headless_flags & set(sys.argv[1:])) and not os.environ.get("CI"):  # pragma: no cover
+            log_path = user_data_dir() / "logs" / "app.log"
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                f"TimeIsMoneySim could not start.\n\nDetails: {log_path}",
+                "TimeIsMoneySim",
+                0x10,
+            )
 
     sys.excepthook = _log_unhandled
 
 
 def resolve_base_dir() -> Path:
-    """Resolve PyInstaller bundle root or repository root directory."""
+    """Resolve PyInstaller bundle root, repository root, or wheel data folder."""
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(getattr(sys, "_MEIPASS"))
-    return Path(__file__).resolve().parent.parent
+    package_dir = Path(__file__).resolve().parent
+    if (package_dir.parent / "scenarios").is_dir():
+        return package_dir.parent
+    return package_dir / "_data"
+
+
+def resolve_static_dir(base_dir: Path) -> Path:
+    """Return the gui_static folder for source, wheel, and frozen layouts."""
+    bundled = base_dir / "lifesim" / "gui_static"
+    return bundled if bundled.is_dir() else Path(__file__).resolve().parent / "gui_static"
 
 
 def find_chromium_browser() -> str | None:
@@ -147,14 +360,39 @@ def list_available_scenarios(base_dir: Path) -> list[dict[str, object]]:
             days_val = loaded.days or 365
         except Exception:
             days_val = 365
-        items.append({"name": yaml_path.name, "label": label, "days": days_val})
+        items.append({
+            "name": yaml_path.name,
+            "label": label,
+            "title": _SCENARIO_TITLES.get(yaml_path.name, label),
+            "group": "Templates" if yaml_path.name.startswith("template_") else "Examples",
+            "fixture": yaml_path.name in _FIXTURE_SCENARIOS,
+            "days": days_val,
+        })
     return items
+
+
+def _resolve_bundled_scenario(base_dir: Path, raw_name: str) -> tuple[str, Path | None]:
+    """Return normalized scenario basename and matching bundled file if present."""
+    safe_name = PurePosixPath(raw_name.replace("\\", "/")).name
+    scenarios_dir = base_dir / "scenarios"
+    if not scenarios_dir.is_dir():
+        return safe_name, None
+    allowed = {p.name: p for p in scenarios_dir.iterdir() if p.is_file()}
+    return safe_name, allowed.get(safe_name)
+
+
+def _resolve_static_asset(static_dir: Path, rel_path: str) -> Path | None:
+    """Resolve an allowed relative static file path via allow-list lookup."""
+    static_root = static_dir.resolve()
+    if not static_root.is_dir():
+        return None
+    allowed = {p.relative_to(static_root).as_posix(): p for p in static_root.rglob("*") if p.is_file()}
+    return allowed.get(rel_path)
 
 
 def _resolve_scenario_model(base_dir: Path, payload: dict[str, Any]) -> tuple[ScenarioModel, str]:
     """Load and validate a ScenarioModel from bundled filename, YAML text, or Studio dict."""
-    raw_days = payload.get("days")
-    days_override = int(raw_days) if raw_days is not None and int(raw_days) > 0 else None
+    days_override = parse_days(payload.get("days"))
 
     yaml_text = payload.get("yamlText")
     if isinstance(yaml_text, str) and yaml_text.strip():
@@ -164,7 +402,9 @@ def _resolve_scenario_model(base_dir: Path, payload: dict[str, Any]) -> tuple[Sc
         if days_override is not None:
             raw_data["days"] = days_override
             raw_data.pop("end", None)
-        return ScenarioModel.model_validate(raw_data), "Custom YAML Scenario"
+        model = ScenarioModel.model_validate(raw_data)
+        _check_horizon(model)
+        return model, "Custom YAML Scenario"
 
     custom_cfg = payload.get("config")
     if isinstance(custom_cfg, dict):
@@ -172,14 +412,17 @@ def _resolve_scenario_model(base_dir: Path, payload: dict[str, Any]) -> tuple[Sc
         if days_override is not None:
             copied_cfg["days"] = days_override
             copied_cfg.pop("end", None)
-        return ScenarioModel.model_validate(copied_cfg), str(payload.get("label") or "Custom Studio Scenario")
+        model = ScenarioModel.model_validate(copied_cfg)
+        _check_horizon(model)
+        return model, str(payload.get("label") or "Custom Studio Scenario")
 
-    safe_name = Path(str(payload.get("scenario", "example_mvp.yaml"))).name
-    scenario_path = (base_dir / "scenarios" / safe_name).resolve()
-    if not scenario_path.is_file():
+    safe_name, scenario_path = _resolve_bundled_scenario(base_dir, str(payload.get("scenario", "example_mvp.yaml")))
+    if scenario_path is None:
         raise FileNotFoundError(f"Scenario file not found: {safe_name}")
     overrides = [f"days={days_override}"] if days_override is not None else None
-    return load_scenario(str(scenario_path), overrides=overrides), safe_name
+    model = load_scenario(str(scenario_path), overrides=overrides)
+    _check_horizon(model)
+    return model, safe_name
 
 
 def _scenario_to_json_yaml(scenario: ScenarioModel) -> tuple[dict[str, Any], str]:
@@ -192,9 +435,8 @@ def _scenario_to_json_yaml(scenario: ScenarioModel) -> tuple[dict[str, Any], str
 
 def load_scenario_detail_payload(base_dir: Path, scenario_name: str) -> dict[str, Any]:
     """Load bundled scenario fields and normalized YAML for Visual Scenario Studio."""
-    safe_name = Path(scenario_name).name
-    scenario_path = (base_dir / "scenarios" / safe_name).resolve()
-    if not scenario_path.is_file():
+    safe_name, scenario_path = _resolve_bundled_scenario(base_dir, scenario_name)
+    if scenario_path is None:
         return {"ok": False, "error": f"Scenario file not found: {safe_name}"}
     scenario = load_scenario(str(scenario_path))
     clean_dict, clean_yaml = _scenario_to_json_yaml(scenario)
@@ -208,43 +450,55 @@ def validate_scenario_payload(base_dir: Path, payload: dict[str, Any]) -> dict[s
         clean_dict, clean_yaml = _scenario_to_json_yaml(scenario)
         return {"ok": True, "label": label, "config": clean_dict, "yamlText": clean_yaml}
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": friendly_error(exc)}
 
 
-def _build_simulation_result(scenario: ScenarioModel, label: str) -> dict[str, Any]:
-    """Execute deterministic daily simulation and render chart URIs and ledger rows."""
-    ledger = run(scenario)
-    nw_metrics = ledger.metrics.get("net_worth", {})
-    debt_metrics = ledger.metrics.get("debt", {})
-    achieved_count = sum(1 for item in ledger.goal_results if item.get("achieved"))
-    total_goals = len(ledger.goal_results)
+def _render_simulation_pngs(ledger: Any) -> dict[str, str]:
+    plots = importlib.import_module("lifesim.plots")
 
-    with tempfile.TemporaryDirectory() as tmp_dir:
+    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
         bal_img = tmp_path / "balances.png"
         nw_img = tmp_path / "networth.png"
         cf_img = tmp_path / "cashflow.png"
-        plot_balances(ledger.to_df(), str(bal_img))
-        plot_net_worth_stack(ledger, str(nw_img))
-        plot_monthly_cashflow(ledger, str(cf_img))
-        charts = {
+        plots.plot_balances(ledger.to_df(), str(bal_img))
+        plots.plot_net_worth_stack(ledger, str(nw_img))
+        plots.plot_monthly_cashflow(ledger, str(cf_img))
+        return {
             "balances": encode_png_data_url(bal_img),
             "networth": encode_png_data_url(nw_img),
             "cashflow": encode_png_data_url(cf_img),
         }
 
+
+def _build_simulation_result(scenario: ScenarioModel, label: str, want_png: bool = True) -> dict[str, Any]:
+    """Execute deterministic daily simulation and return chart data and ledger rows."""
+    ledger = run(scenario)
+    nw_metrics = ledger.metrics.get("net_worth", {})
+    debt_metrics = ledger.metrics.get("debt", {})
+    achieved_count = sum(1 for item in ledger.goal_results if item.get("achieved"))
+    total_goals = len(ledger.goal_results)
+    charts = _render_simulation_pngs(ledger) if want_png else {}
+
     ledger_df = ledger.to_df()
     csv_text = ledger_df.to_csv(index=False) if not ledger_df.empty else "date,flow,amount,account,balance\n"
     rows: list[dict[str, object]] = []
+    highlights: list[dict[str, object]] = []
     if not ledger_df.empty:
-        for rec in ledger_df.head(60).to_dict(orient="records"):
-            rows.append({
+        for idx, rec in enumerate(ledger_df.to_dict(orient="records")):
+            row_item: dict[str, object] = {
                 "date": str(rec.get("date", "")),
                 "flow": str(rec.get("flow", "")),
                 "account": str(rec.get("account", "")),
                 "amount": float(rec.get("amount", 0.0)),
                 "balance": float(rec.get("balance", 0.0)),
-            })
+            }
+            if idx < 60:
+                rows.append(row_item)
+            if len(highlights) < 60 and not str(row_item["flow"]).endswith("Investment Growth"):
+                highlights.append(row_item)
+            if len(rows) >= 60 and len(highlights) >= 60:
+                break
 
     daily_df = ledger.daily_df()
     summary_cols = {"date", "total_net_worth", "liquid_net_worth", "vested_net_worth", "total_assets", "total_debt"}
@@ -253,13 +507,11 @@ def _build_simulation_result(scenario: ScenarioModel, label: str) -> dict[str, A
         sampled_daily = daily_df.iloc[sampled_idxs]
         sampled_dates = [str(date_entry) for date_entry in sampled_daily["date"].tolist()]
         account_cols = [str(col) for col in daily_df.columns if str(col) not in summary_cols]
-        balances_data = {
-            "dates": sampled_dates,
-            "series": [
-                {"name": col, "values": [_safe_float(cell_val) for cell_val in sampled_daily[col].tolist()]}
-                for col in account_cols
-            ],
-        }
+        balance_series: list[dict[str, object]] = []
+        for col in account_cols:
+            col_values = [_safe_float(cell_val) for cell_val in sampled_daily[col].tolist()]
+            balance_series.append({"name": col, "values": col_values})
+        balances_data = {"dates": sampled_dates, "series": balance_series}
         networth_data = {
             "dates": sampled_dates,
             "total_net_worth": [_safe_float(cell_val) for cell_val in sampled_daily["total_net_worth"].tolist()],
@@ -302,6 +554,8 @@ def _build_simulation_result(scenario: ScenarioModel, label: str) -> dict[str, A
             "cashflow": cashflow_data,
         },
         "ledger": rows,
+        "ledgerHighlights": highlights,
+        "taxYear": scenario.taxes.tax_year if scenario.taxes else 2025,
         "csv": csv_text,
         "config": clean_dict,
         "yamlText": clean_yaml,
@@ -313,6 +567,7 @@ def execute_simulation_payload(
     scenario_name: str,
     days_override: int | None,
     payload: dict[str, Any] | None = None,
+    want_png: bool = True,
 ) -> dict[str, Any]:
     """Run deterministic daily simulation from bundled file, YAML, or Studio config."""
     try:
@@ -321,9 +576,18 @@ def execute_simulation_payload(
         if days_override is not None:
             effective["days"] = days_override
         scenario, label = _resolve_scenario_model(base_dir, effective)
-        return _build_simulation_result(scenario, label)
+        return _build_simulation_result(scenario, label, want_png=want_png)
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": friendly_error(exc)}
+
+
+def _render_monte_carlo_png(mc_result: Any) -> str:
+    plots = importlib.import_module("lifesim.plots")
+
+    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
+        mc_img = Path(tmp_dir) / "mc_fan.png"
+        plots.plot_monte_carlo_fan(mc_result, str(mc_img))
+        return encode_png_data_url(mc_img)
 
 
 def execute_monte_carlo_payload(
@@ -331,8 +595,9 @@ def execute_monte_carlo_payload(
     scenario_name: str,
     days_override: int | None,
     payload: dict[str, Any] | None = None,
+    want_png: bool = True,
 ) -> dict[str, Any]:
-    """Execute 100 Monte Carlo runs and return base64 fan chart."""
+    """Execute 100 Monte Carlo runs and return percentile fan chart payload."""
     try:
         effective = dict(payload or {})
         effective.setdefault("scenario", scenario_name)
@@ -340,13 +605,26 @@ def execute_monte_carlo_payload(
             effective["days"] = days_override
         scenario, label = _resolve_scenario_model(base_dir, effective)
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": friendly_error(exc)}
 
-    mc_result = run_monte_carlo(scenario, num_runs=100)
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        mc_img = Path(tmp_dir) / "mc_fan.png"
-        plot_monte_carlo_fan(mc_result, str(mc_img))
-        chart_uri = encode_png_data_url(mc_img)
+    raw_job = str(effective.get("jobId") or "")
+    job_id = raw_job if _JOB_ID_RE.match(raw_job) else ""
+
+    def _on_progress(done: int, total: int) -> None:
+        with _PROGRESS_LOCK:
+            _PROGRESS[job_id] = (done, total)
+
+    try:
+        if job_id:
+            with _PROGRESS_LOCK:
+                _PROGRESS[job_id] = (0, 100)
+        mc_result = run_monte_carlo(scenario, num_runs=100, progress=_on_progress if job_id else None)
+    finally:
+        if job_id:
+            with _PROGRESS_LOCK:
+                _PROGRESS.pop(job_id, None)
+
+    charts = {"analytics": _render_monte_carlo_png(mc_result)} if want_png else {}
     mc_idxs = _downsample_indices(len(mc_result.dates), 300)
     pct = mc_result.net_worth_percentiles
     mc_chart_data = {
@@ -365,9 +643,19 @@ def execute_monte_carlo_payload(
         "ok": True,
         "message": f"Completed {mc_result.num_runs} Monte Carlo trials for {label}.",
         "defaultChart": "analytics",
-        "charts": {"analytics": chart_uri},
+        "taxYear": scenario.taxes.tax_year if scenario.taxes else 2025,
+        "charts": charts,
         "chartData": {"analytics": mc_chart_data},
     }
+
+
+def _render_tornado_png(sens_result: Any) -> str:
+    plots = importlib.import_module("lifesim.plots")
+
+    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
+        tornado_img = Path(tmp_dir) / "tornado.png"
+        plots.plot_sensitivity_tornado(sens_result, str(tornado_img))
+        return encode_png_data_url(tornado_img)
 
 
 def execute_sensitivity_payload(
@@ -375,8 +663,9 @@ def execute_sensitivity_payload(
     scenario_name: str,
     days_override: int | None,
     payload: dict[str, Any] | None = None,
+    want_png: bool = True,
 ) -> dict[str, Any]:
-    """Execute parameter sensitivity sweep and return base64 tornado chart."""
+    """Execute parameter sensitivity sweep and return tornado chart payload."""
     try:
         effective = dict(payload or {})
         effective.setdefault("scenario", scenario_name)
@@ -384,19 +673,16 @@ def execute_sensitivity_payload(
             effective["days"] = days_override
         scenario, label = _resolve_scenario_model(base_dir, effective)
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": friendly_error(exc)}
 
     sens_result = run_sensitivity_analysis(scenario)
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tornado_img = Path(tmp_dir) / "tornado.png"
-        plot_sensitivity_tornado(sens_result, str(tornado_img))
-        chart_uri = encode_png_data_url(tornado_img)
-    if not chart_uri:
+    if sens_result.table.empty:
         return {
             "ok": True,
             "message": f"No sweepable levers configured in {label} for tornado sensitivity.",
             "defaultChart": "balances",
         }
+    charts = {"analytics": _render_tornado_png(sens_result)} if want_png else {}
     bars: list[dict[str, object]] = []
     for rec in sens_result.table.to_dict(orient="records"):
         bars.append({
@@ -410,7 +696,8 @@ def execute_sensitivity_payload(
         "ok": True,
         "message": f"Completed sensitivity sweep for {label}.",
         "defaultChart": "analytics",
-        "charts": {"analytics": chart_uri},
+        "taxYear": scenario.taxes.tax_year if scenario.taxes else 2025,
+        "charts": charts,
         "chartData": {
             "analytics": {
                 "kind": "tornado",
@@ -421,15 +708,23 @@ def execute_sensitivity_payload(
     }
 
 
-def execute_compare_payload(base_dir: Path, payload: dict[str, Any]) -> dict[str, Any]:
+def _render_compare_png(comp_result: Any) -> str:
+    plots = importlib.import_module("lifesim.plots")
+
+    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
+        comp_img = Path(tmp_dir) / "comparison.png"
+        plots.plot_scenario_comparison(comp_result, str(comp_img))
+        return encode_png_data_url(comp_img)
+
+
+def execute_compare_payload(base_dir: Path, payload: dict[str, Any], want_png: bool = True) -> dict[str, Any]:
     """Compare multiple bundled and/or custom scenarios side by side."""
     try:
         selected_names = payload.get("scenarios", [])
         if not isinstance(selected_names, list):
             return {"ok": False, "error": "Field 'scenarios' must be a list of scenario filenames."}
 
-        days_val = payload.get("days")
-        days_override = int(days_val) if days_val is not None and int(days_val) > 0 else None
+        days_override = parse_days(payload.get("days"))
         named_scenarios: dict[str, ScenarioModel] = {}
 
         for raw_name in selected_names:
@@ -439,7 +734,9 @@ def execute_compare_payload(base_dir: Path, payload: dict[str, Any]) -> dict[str
                 continue
             overrides = [f"days={days_override}"] if days_override is not None else None
             label = _format_scenario_label(safe_name)
-            named_scenarios[label] = load_scenario(str(scenario_path), overrides=overrides)
+            model = load_scenario(str(scenario_path), overrides=overrides)
+            _check_horizon(model)
+            named_scenarios[label] = model
 
         custom_cfg = payload.get("customConfig")
         if isinstance(custom_cfg, dict):
@@ -448,16 +745,15 @@ def execute_compare_payload(base_dir: Path, payload: dict[str, Any]) -> dict[str
                 copied["days"] = days_override
                 copied.pop("end", None)
             custom_label = str(payload.get("customLabel") or "Custom Studio")
-            named_scenarios[custom_label] = ScenarioModel.model_validate(copied)
+            model = ScenarioModel.model_validate(copied)
+            _check_horizon(model)
+            named_scenarios[custom_label] = model
 
         if len(named_scenarios) < 2:
             return {"ok": False, "error": "Select at least two scenarios to compare."}
 
         comp_result = compare_scenarios(named_scenarios)
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            comp_img = Path(tmp_dir) / "comparison.png"
-            plot_scenario_comparison(comp_result, str(comp_img))
-            chart_uri = encode_png_data_url(comp_img)
+        charts = {"comparison": _render_compare_png(comp_result)} if want_png else {}
 
         table_rows: list[dict[str, object]] = []
         for rec in comp_result.table.to_dict(orient="records"):
@@ -482,7 +778,7 @@ def execute_compare_payload(base_dir: Path, payload: dict[str, Any]) -> dict[str
             "ok": True,
             "message": f"Compared {len(named_scenarios)} scenarios.",
             "defaultChart": "comparison",
-            "charts": {"comparison": chart_uri},
+            "charts": charts,
             "chartData": {
                 "comparison": {
                     "dates": [str(dt) for dt in sampled_comp_dates],
@@ -492,29 +788,62 @@ def execute_compare_payload(base_dir: Path, payload: dict[str, Any]) -> dict[str
             "table": table_rows,
         }
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": friendly_error(exc)}
 
 
 class GuiHandler(BaseHTTPRequestHandler):
-    """Serve Life Money Simulator WebView assets and simulation endpoints."""
+    """Serve TimeIsMoneySim WebView assets and simulation endpoints."""
 
     def __init__(self, base_dir: Path, *args: object, **kwargs: object) -> None:
         self.base_dir = base_dir
-        self.static_dir = base_dir / "lifesim" / "gui_static"
+        self.static_dir = resolve_static_dir(base_dir)
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
 
     def log_message(self, format: str, *args: object) -> None:
         """Suppress HTTP server stderr logs."""
         del format, args
 
+    def _app_mode(self) -> str:
+        return str(getattr(self.server, "app_mode", "app-window"))
+
+    def _touch_server(self) -> None:
+        touch = getattr(self.server, "touch_activity", None)
+        if callable(touch):
+            touch()
+
+    def _check_request(self, is_post: bool) -> None:
+        """Refuse non-loopback hosts, foreign origins, wrong media types, and large bodies."""
+        host = urlparse(f"//{self.headers.get('Host', '')}").hostname or ""
+        if host.lower() not in _LOOPBACK_HOSTS:
+            raise RequestRejected(HTTPStatus.FORBIDDEN, "Request refused: unexpected Host header.")
+        origin = self.headers.get("Origin")
+        if origin is not None and (urlparse(origin).hostname or "").lower() not in _LOOPBACK_HOSTS:
+            raise RequestRejected(HTTPStatus.FORBIDDEN, "Request refused: cross-origin request.")
+        if not is_post:
+            return
+        media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if media_type and media_type != "application/json":
+            raise RequestRejected(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Request body must be application/json.")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "Invalid Content-Length.") from None
+        if length < 0 or length > MAX_BODY_BYTES:
+            raise RequestRejected(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Request is larger than 1 MB.")
+
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         data = json.dumps(payload).encode("utf-8")
+        if status >= 400:
+            self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if status >= 400:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
+        self.wfile.flush()
 
     def _send_bytes(self, status: int, mime_type: str, data: bytes) -> None:
         self.send_response(status)
@@ -524,88 +853,145 @@ class GuiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _read_json(self) -> dict[str, Any]:
+    def _handle_rejected_request(self, exc: RequestRejected, body_read: bool = False) -> None:
+        self.close_connection = True
+        if not body_read and exc.status != HTTPStatus.REQUEST_ENTITY_TOO_LARGE:
+            try:
+                raw_len = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raw_len = 0
+            if 0 < raw_len <= 65_536:
+                self.rfile.read(raw_len)
+        self._send_json(exc.status, {"ok": False, "error": str(exc)})
+
+    def _read_json(self) -> Any:
         length = int(self.headers.get("Content-Length", "0") or "0")
         raw = self.rfile.read(length) if length > 0 else b"{}"
         return json.loads(raw.decode("utf-8") or "{}")
 
     def do_GET(self) -> None:
-        """Handle static UI files, icon, scenario details, and GET APIs."""
-        parsed = urlparse(self.path)
-        req_path = parsed.path
-        if req_path == "/api/health":
-            self._send_json(HTTPStatus.OK, {"ok": True, "app": "TimeIsMoneySim"})
-            return
-        if req_path == "/api/scenarios":
-            self._send_json(HTTPStatus.OK, {"ok": True, "scenarios": list_available_scenarios(self.base_dir)})
-            return
-        if req_path == "/api/scenario-detail":
-            query = parse_qs(parsed.query)
-            name = (query.get("name") or ["example_mvp.yaml"])[0]
-            self._send_json(HTTPStatus.OK, load_scenario_detail_payload(self.base_dir, name))
-            return
-        if req_path == "/icon.png":
-            icon_file = self.base_dir / "assets" / "icon.png"
-            if icon_file.is_file():
-                self._send_bytes(HTTPStatus.OK, "image/png", icon_file.read_bytes())
+        """Handle static UI files, icon, health, progress, prefs, and scenario APIs."""
+        try:
+            self._check_request(is_post=False)
+            self._touch_server()
+            parsed = urlparse(self.path)
+            req_path = parsed.path
+            if req_path == "/api/health":
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "app": "TimeIsMoneySim",
+                        "version": __version__,
+                        "taxYears": list(supported_years()),
+                        "mode": self._app_mode(),
+                    },
+                )
                 return
-        if req_path == "/favicon.ico":
-            ico_file = self.base_dir / "assets" / "icon.ico"
-            if ico_file.is_file():
-                self._send_bytes(HTTPStatus.OK, "image/x-icon", ico_file.read_bytes())
+            if req_path == "/api/scenarios":
+                self._send_json(HTTPStatus.OK, {"ok": True, "scenarios": list_available_scenarios(self.base_dir)})
                 return
-            self._send_bytes(HTTPStatus.NO_CONTENT, "image/x-icon", b"")
-            return
-        rel = "index.html" if req_path in ("", "/") else req_path.lstrip("/")
-        candidate = (self.static_dir / rel).resolve()
-        if not str(candidate).startswith(str(self.static_dir.resolve())) or not candidate.is_file():
-            self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not Found")
-            return
-        mime_type, _ = mimetypes.guess_type(str(candidate))
-        self._send_bytes(HTTPStatus.OK, mime_type or "application/octet-stream", candidate.read_bytes())
+            if req_path == "/api/scenario-detail":
+                query = parse_qs(parsed.query)
+                name = (query.get("name") or ["example_mvp.yaml"])[0]
+                self._send_json(HTTPStatus.OK, load_scenario_detail_payload(self.base_dir, name))
+                return
+            if req_path == "/api/progress":
+                query = parse_qs(parsed.query)
+                job_id = (query.get("job") or [""])[0]
+                with _PROGRESS_LOCK:
+                    done, total = _PROGRESS.get(job_id, (0, 0))
+                self._send_json(HTTPStatus.OK, {"ok": True, "done": done, "total": total})
+                return
+            if req_path == "/api/prefs":
+                self._send_json(HTTPStatus.OK, {"ok": True, "prefs": _load_prefs()})
+                return
+            if req_path == "/icon.png":
+                icon_file = self.base_dir / "assets" / "icon.png"
+                if icon_file.is_file():
+                    self._send_bytes(HTTPStatus.OK, "image/png", icon_file.read_bytes())
+                    return
+            if req_path == "/favicon.ico":
+                ico_file = self.base_dir / "assets" / "icon.ico"
+                if ico_file.is_file():
+                    self._send_bytes(HTTPStatus.OK, "image/x-icon", ico_file.read_bytes())
+                    return
+                self._send_bytes(HTTPStatus.NO_CONTENT, "image/x-icon", b"")
+                return
+            rel = "index.html" if req_path in ("", "/") else req_path.lstrip("/")
+            candidate = _resolve_static_asset(self.static_dir, rel)
+            if candidate is None:
+                self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not Found")
+                return
+            mime_type, _ = mimetypes.guess_type(candidate.name)
+            self._send_bytes(HTTPStatus.OK, mime_type or "application/octet-stream", candidate.read_bytes())
+        except RequestRejected as exc:
+            self._handle_rejected_request(exc, body_read=False)
+        except Exception as exc:
+            _get_app_logger().error("GET %s failed: %s", self.path, traceback.format_exc())
+            self._send_json(HTTPStatus.OK, {"ok": False, "error": friendly_error(exc)})
 
     def do_POST(self) -> None:
-        """Handle simulation, Monte Carlo, sensitivity, comparison, and validation APIs."""
+        """Handle simulation, Monte Carlo, sensitivity, comparison, prefs, and quit APIs."""
         req_path = urlparse(self.path).path
+        body_read = False
         try:
+            self._check_request(is_post=True)
+            self._touch_server()
             payload = self._read_json()
+            body_read = True
+            if not isinstance(payload, dict):
+                raise ValueError("Request body must be a JSON object.")
+            if req_path == "/api/quit":
+                if self._app_mode() != "browser-tab":
+                    raise RequestRejected(HTTPStatus.FORBIDDEN, "Quit endpoint is only available in browser-tab mode.")
+                self._send_json(HTTPStatus.OK, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            if req_path == "/api/prefs":
+                saved = _save_prefs(payload)
+                self._send_json(HTTPStatus.OK, {"ok": True, "prefs": saved})
+                return
             scenario_name = str(payload.get("scenario", "example_mvp.yaml"))
-            raw_days = payload.get("days")
-            days_override = int(raw_days) if raw_days is not None else None
+            days_override = parse_days(payload.get("days"))
+            want_png = payload.get("png") is not False
             if req_path in ("/api/simulate", "/api/simulate-custom"):
                 self._send_json(
                     HTTPStatus.OK,
-                    execute_simulation_payload(self.base_dir, scenario_name, days_override, payload=payload),
+                    execute_simulation_payload(self.base_dir, scenario_name, days_override, payload=payload, want_png=want_png),
                 )
                 return
             if req_path == "/api/montecarlo":
                 self._send_json(
                     HTTPStatus.OK,
-                    execute_monte_carlo_payload(self.base_dir, scenario_name, days_override, payload=payload),
+                    execute_monte_carlo_payload(self.base_dir, scenario_name, days_override, payload=payload, want_png=want_png),
                 )
                 return
             if req_path == "/api/sensitivity":
                 self._send_json(
                     HTTPStatus.OK,
-                    execute_sensitivity_payload(self.base_dir, scenario_name, days_override, payload=payload),
+                    execute_sensitivity_payload(self.base_dir, scenario_name, days_override, payload=payload, want_png=want_png),
                 )
                 return
             if req_path == "/api/compare":
-                self._send_json(HTTPStatus.OK, execute_compare_payload(self.base_dir, payload))
+                self._send_json(HTTPStatus.OK, execute_compare_payload(self.base_dir, payload, want_png=want_png))
                 return
             if req_path == "/api/scenario-validate":
                 self._send_json(HTTPStatus.OK, validate_scenario_payload(self.base_dir, payload))
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown endpoint: {req_path}"})
+        except RequestRejected as exc:
+            self._handle_rejected_request(exc, body_read=body_read)
         except Exception as exc:
-            self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
+            _get_app_logger().error("POST %s failed: %s", req_path, traceback.format_exc())
+            self._send_json(HTTPStatus.OK, {"ok": False, "error": friendly_error(exc)})
 
 
 def run_self_test(base_url: str) -> None:
     """Verify UI root, health check, scenario listing, and MVP simulation over HTTP."""
     with urllib.request.urlopen(base_url, timeout=5) as resp:
         html = resp.read().decode("utf-8")
-        if "Life Money Simulator" not in html:
+        if "TimeIsMoneySim" not in html:
             raise RuntimeError("Self-test failed: root HTML missing title.")
     with urllib.request.urlopen(f"{base_url}api/health", timeout=5) as resp:
         if not json.loads(resp.read().decode("utf-8")).get("ok"):
@@ -620,7 +1006,7 @@ def run_self_test(base_url: str) -> None:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=60) as resp:
         sim = json.loads(resp.read().decode("utf-8"))
         if not sim.get("ok") or not sim.get("charts", {}).get("balances"):
             raise RuntimeError("Self-test failed: simulation or balance chart missing.")
@@ -648,14 +1034,13 @@ def capture_screenshot(base_url: str, output_png: Path) -> None:
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--hide-scrollbars",
-                "--virtual-time-budget=2500",
                 f"--user-data-dir={profile_dir}",
                 "--window-size=1440,900",
                 f"--screenshot={target_png}",
                 base_url,
             ],
             check=True,
-            timeout=45,
+            timeout=120,
         )
     if not target_png.is_file() or target_png.stat().st_size < 1000:
         raise RuntimeError(f"Screenshot output missing or empty: {target_png}")
@@ -663,11 +1048,21 @@ def capture_screenshot(base_url: str, output_png: Path) -> None:
     sys.stdout.flush()
 
 
-def _launch_app_window(base_url: str, server: ThreadingHTTPServer, worker: threading.Thread) -> None:
-    """Open standalone WebView app window and wait until user closes it."""
+def _wait_browser_idle_or_shutdown(server: GuiHttpServer, worker: threading.Thread, timeout_sec: float) -> None:
+    """Monitor idle time in browser-tab mode and shut down server when idle."""
+    while worker.is_alive():
+        worker.join(timeout=1.0)
+        if server.idle_seconds() >= timeout_sec:
+            server.shutdown()
+            break
+
+
+def _launch_app_window(base_url: str, server: GuiHttpServer, worker: threading.Thread) -> None:
+    """Open standalone WebView app window or fall back cleanly to default browser."""
     browser = find_chromium_browser()
     if browser:
-        profile_root = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "TimeIsMoneySim" / "WindowProfile"
+        server.app_mode = "app-window"
+        profile_root = user_data_dir() / "WindowProfile"
         profile_root.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(
             [
@@ -683,13 +1078,17 @@ def _launch_app_window(base_url: str, server: ThreadingHTTPServer, worker: threa
         proc.wait()
         server.shutdown()
         return
+    server.app_mode = "browser-tab"
+    sys.stdout.write(f"TimeIsMoneySim is open in your browser at {base_url}. Close this window or click Quit in the app to stop.\n")
+    sys.stdout.flush()
     webbrowser.open(base_url)
-    worker.join()
+    _wait_browser_idle_or_shutdown(server, worker, BROWSER_IDLE_TIMEOUT_SEC)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse desktop GUI launch arguments."""
-    parser = argparse.ArgumentParser(description="Life Money Simulator Desktop GUI")
+    parser = argparse.ArgumentParser(prog="lifesim-gui", description="TimeIsMoneySim Desktop GUI")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--self-test", action="store_true", help="Run HTTP health and simulation check then exit")
     parser.add_argument("--headless-server", type=int, default=None, help="Bind local port without launching browser")
     parser.add_argument("--screenshot", default=None, help="Capture screenshot to output PNG path and exit")
@@ -697,12 +1096,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Launch Life Money Simulator loopback HTTP server and desktop UI."""
+    """Launch TimeIsMoneySim loopback HTTP server and desktop UI."""
     _install_exception_hook()
     args = parse_args(argv)
     base_dir = resolve_base_dir()
     port = int(args.headless_server) if args.headless_server is not None else 0
-    server = ThreadingHTTPServer(("127.0.0.1", port), partial(GuiHandler, base_dir))
+    server = GuiHttpServer(("127.0.0.1", port), partial(GuiHandler, base_dir))
     actual_port = server.server_address[1]
     base_url = f"http://127.0.0.1:{actual_port}/"
 

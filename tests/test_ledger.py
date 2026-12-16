@@ -3,11 +3,11 @@ import pandas as pd
 from datetime import date
 from lifesim.ledger import Ledger
 
-def test_ledger_initialization():
+def test_ledger_initialization() -> None:
     ledger = Ledger()
     assert ledger.records == []
 
-def test_ledger_append_single():
+def test_ledger_append_single() -> None:
     ledger = Ledger()
     tx_date = date(2026, 1, 1)
 
@@ -28,7 +28,7 @@ def test_ledger_append_single():
     assert record['account'] == "checking"
     assert record['balance'] == 3500.0
 
-def test_ledger_append_multiple():
+def test_ledger_append_multiple() -> None:
     ledger = Ledger()
 
     ledger.append(date(2026, 1, 1), "Rent", -150000, "checking", 350000)
@@ -38,14 +38,14 @@ def test_ledger_append_multiple():
     assert ledger.records[0]['flow'] == "Rent"
     assert ledger.records[1]['flow'] == "Salary"
 
-def test_ledger_to_df_empty():
+def test_ledger_to_df_empty() -> None:
     ledger = Ledger()
     df = ledger.to_df()
 
     assert isinstance(df, pd.DataFrame)
     assert df.empty
 
-def test_ledger_to_df_populated():
+def test_ledger_to_df_populated() -> None:
     ledger = Ledger()
 
     tx_date_1 = date(2026, 1, 1)

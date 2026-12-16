@@ -1,4 +1,8 @@
 from lifesim.payroll import PayrollState, process_paycheck
+from lifesim.steps import step_1_macro_rollover
+from lifesim.macro import MacroState
+from lifesim.taxes import YearTaxAccumulator
+from lifesim.config import InflationModel, FSASpec, TaxBracket
 from lifesim.config import TaxConfigModel, PaycheckModel, ScheduleModel, HSASpec, WithholdingSpec
 from datetime import date
 import calendar
@@ -200,10 +204,6 @@ def test_529_college_savings_plan() -> None:
 
 
 def test_529_state_tax_deduction_limit() -> None:
-    from lifesim.steps import step_1_macro_rollover
-    from lifesim.macro import MacroState
-    from lifesim.payroll import PayrollState
-    from lifesim.taxes import YearTaxAccumulator
 
     accounts = {
         "college_fund": AccountModel(
@@ -215,7 +215,6 @@ def test_529_state_tax_deduction_limit() -> None:
     manager = AccountManager(accounts, base_seed=42)
     manager.record_deposit("college_fund", 500_000)  # Contribute $5,000
 
-    from lifesim.config import InflationModel
 
     tax_state = YearTaxAccumulator(2026)
     payroll_state = PayrollState(2026)
@@ -294,7 +293,6 @@ def test_hsa_growth_is_tax_exempt() -> None:
     assert manager.ytd_realized_cap_gains_cents == 0
 
 def test_fsa_contributions_and_taxes() -> None:
-    from lifesim.config import FSASpec, TaxBracket
 
     paycheck = PaycheckModel(
         name="JobWithFSA",
@@ -321,9 +319,6 @@ def test_fsa_contributions_and_taxes() -> None:
         ]
     )
 
-    from lifesim.payroll import PayrollState, process_paycheck
-    from lifesim.macro import MacroState
-    from lifesim.config import InflationModel
 
     payroll_state = PayrollState(2026)
     balances = {"my_fsa": 0, "checking": 0}
@@ -347,11 +342,6 @@ def test_fsa_contributions_and_taxes() -> None:
     assert payroll_state.ytd_fed_withheld_cents == int(round((fica_wages * 52 - 1500000) * 0.1 / 52))
 
 def test_fsa_year_end_forfeiture() -> None:
-    from lifesim.steps import step_1_macro_rollover
-    from lifesim.macro import MacroState
-    from lifesim.payroll import PayrollState
-    from lifesim.taxes import YearTaxAccumulator
-    from lifesim.config import InflationModel
 
     accounts = {
         "fsa_forfeit": AccountModel(

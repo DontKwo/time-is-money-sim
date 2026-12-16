@@ -2,10 +2,12 @@ import argparse
 import json
 import sys
 from pathlib import Path
+import glob
 from typing import Optional, List
 import pydantic
 import yaml
 
+from lifesim import __version__
 from lifesim.analysis import compute_summary
 from lifesim.config import load_scenario
 from lifesim.engine import run
@@ -23,11 +25,14 @@ from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.db import export_ledger_to_sqlite
 from lifesim.report import generate_html_report
 from lifesim.batch import run_batch, format_batch_summary
+from lifesim.sensitivity import run_sensitivity_grid
+from lifesim.validation import validate_scenario_yaml
 
 
-def main() -> None:
+def main() -> int:
 
-    parser = argparse.ArgumentParser(description="Life Money Simulator")
+    parser = argparse.ArgumentParser(prog="lifesim", description="TimeIsMoneySim")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("args", nargs="*", default=[], help="Optional 'validate' command followed by file, or just path to scenario YAML")
     parser.add_argument("--out-ledger", type=str, default="ledger.csv", help="Output ledger CSV path")
     parser.add_argument("--out-plot", type=str, default="balances.png", help="Output plot PNG path")
@@ -77,8 +82,6 @@ def main() -> None:
 
 
     if args.batch is not None:
-        import glob
-
         # Match glob pattern or directory
         batch_path = Path(args.batch)
         if batch_path.is_dir():
@@ -108,7 +111,6 @@ def main() -> None:
         if not args.scenario:
             print("Error: Scenario file path required for validate command.")
             sys.exit(1)
-        from lifesim.validation import validate_scenario_yaml
         scenario_file_path = Path(args.scenario)
         if not scenario_file_path.exists():
             print(f"Error: Scenario file {args.scenario} not found.")
@@ -128,7 +130,7 @@ def main() -> None:
     scenario_path = Path(args.scenario)
     if not scenario_path.exists():
         print(f"Error: Scenario file {args.scenario} not found.")
-        return
+        return 1
 
     print(f"Loading scenario from {args.scenario}...")
     overrides_list: Optional[List[str]] = args.overrides if args.overrides else None
@@ -208,12 +210,12 @@ def main() -> None:
                 sys.exit(1)
             param_name = args.sensitivity[0]
             values = [float(raw_val) for raw_val in args.sensitivity[1:]]
-            from lifesim.sensitivity import run_sensitivity_grid
             grid_df = run_sensitivity_grid(args.scenario, param_name, values)
             print("Sensitivity Grid Results:")
             print(grid_df.to_string(index=False))
 
     print("Done!")
+    return 0
 
 
 if __name__ == "__main__":
