@@ -263,7 +263,7 @@ jobs:
           output-file: release-dist/TimeIsMoneySim-sbom.spdx.json
 
       - name: Attest Build Provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "release-dist/*"
 
