@@ -1,14 +1,29 @@
-"""Tax table selection by year and filing status."""
+"""Tax table selection, statutory limits, inflation indexing, and state presets."""
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from pydantic import ValidationError
 import pytest
 
-from lifesim.config import TaxBracket, TaxConfigModel, load_scenario
-from lifesim.tax_tables import TAX_TABLES, supported_years
+from lifesim.config import (
+    AccountModel,
+    AmountModel,
+    HSASpec,
+    InflationModel,
+    PaycheckModel,
+    Retirement401kSpec,
+    ScenarioModel,
+    ScheduleModel,
+    TaxBracket,
+    TaxConfigModel,
+    load_scenario,
+)
+from lifesim.engine import run
+from lifesim.social_security import calculate_pia_cents
+from lifesim.tax_tables import STATE_TAX_PRESETS, TAX_TABLES, get_table, supported_years
 from lifesim.taxes import YearTaxAccumulator, compute_april_settlement_cents, compute_ltcg_tax_cents
 
 STATUSES = ("single", "married_joint", "married_separate", "head_of_household")
@@ -25,10 +40,10 @@ def _owed(status: str, tax_year: int) -> float:
 @pytest.mark.parametrize(
     ("status", "tax_year", "expected"),
     [
-        ("single", 2025, 37_247.00),
-        ("married_joint", 2025, 27_228.00),
-        ("head_of_household", 2025, 33_708.00),
-        ("married_separate", 2025, 37_247.00),
+        ("single", 2025, 37_067.00),
+        ("married_joint", 2025, 26_898.00),
+        ("head_of_household", 2025, 33_438.00),
+        ("married_separate", 2025, 37_067.00),
         ("single", 2026, 36_734.00),
         ("married_joint", 2026, 26_340.00),
         ("head_of_household", 2026, 32_991.00),
@@ -53,13 +68,51 @@ def test_table_shape(tax_year: int) -> None:
     assert separate[:6] == single[:6]
     assert separate[6] * 2 == joint[6]
     assert table.ltcg["married_joint"][1] == 2 * table.ltcg["single"][1]
+    assert table.limit_401k_elective > 0
+    assert table.limit_401k_total >= table.limit_401k_elective
+    assert table.hsa_limit_family > table.hsa_limit_self > 0
+    assert table.ss_bend_point2 > table.ss_bend_point1 > 0
+    assert "IRS" in table.source or "Public Law" in table.source
 
 
-def test_defaults_unchanged() -> None:
+def test_defaults_follow_newest_and_start_year() -> None:
     cfg = TaxConfigModel()
-    assert cfg.tax_year == 2025
-    assert [b.threshold for b in cfg.federal_brackets] == [0.0, 11925.0, 48475.0, 103350.0, 197300.0, 250525.0, 626350.0]
-    assert cfg.ss_wage_base == 176100.0
+    assert cfg.tax_year == 2026
+    assert [b.threshold for b in cfg.federal_brackets] == [0.0, 12400.0, 50400.0, 105700.0, 201775.0, 256225.0, 640600.0]
+    assert cfg.ss_wage_base == 184500.0
+    assert cfg.index_tax_brackets is True
+
+    scenario_2025 = ScenarioModel(
+        start=date(2025, 1, 1),
+        days=30,
+        accounts={
+            "checking": AccountModel(kind="checking", balance=5000.0),
+            "traditional_401k": AccountModel(kind="traditional_401k", balance=0.0),
+            "hsa": AccountModel(kind="hsa", balance=0.0),
+        },
+        taxes=TaxConfigModel(enabled=True),
+        paychecks=[
+            PaycheckModel(
+                name="Job",
+                schedule=ScheduleModel(biweekly="fri"),
+                annual_salary=100_000.0,
+                retirement_401k=Retirement401kSpec(),
+                hsa=HSASpec(),
+            )
+        ],
+    )
+    assert scenario_2025.taxes is not None and scenario_2025.taxes.tax_year == 2025
+    assert scenario_2025.taxes.ss_wage_base == 176100.0
+    assert scenario_2025.paychecks[0].retirement_401k is not None
+    assert scenario_2025.paychecks[0].retirement_401k.annual_employee_limit == 23500.0
+    assert scenario_2025.paychecks[0].retirement_401k.annual_total_limit == 70000.0
+    assert scenario_2025.paychecks[0].hsa is not None
+    assert scenario_2025.paychecks[0].hsa.annual_limit == 4300.0
+
+    # 2026 scenario uses 2026 IRS Notice 2025-67 and Rev. Proc. 2025-19 caps
+    assert get_table(2026).limit_401k_elective == 24500
+    assert get_table(2026).hsa_limit_self == 4400
+    assert calculate_pia_cents(2000_00, tax_year=2025) != calculate_pia_cents(2000_00, tax_year=2026)
 
 
 def test_explicit_brackets_win() -> None:
@@ -67,9 +120,70 @@ def test_explicit_brackets_win() -> None:
     assert len(cfg.federal_brackets) == 1
 
 
-def test_unknown_year_rejected() -> None:
+def test_unknown_year_and_state_rejected() -> None:
     with pytest.raises(ValidationError):
         TaxConfigModel(tax_year=1999)
+    with pytest.raises(ValidationError):
+        TaxConfigModel(state="ZZ")
+
+
+@pytest.mark.parametrize("state_code", sorted(STATE_TAX_PRESETS))
+def test_ten_most_populous_state_presets(state_code: str) -> None:
+    cfg = TaxConfigModel(enabled=True, filing_status="single", state=state_code.lower())
+    assert cfg.state == state_code
+    assert len(cfg.state_brackets) >= 1
+    assert STATE_TAX_PRESETS[state_code].source
+
+
+def test_state_preset_tax_effect() -> None:
+    acc = YearTaxAccumulator(2025)
+    acc.ytd_taxable_ordinary_cents = 100_000_00
+    tx_owed = compute_april_settlement_cents(acc, TaxConfigModel(enabled=True, tax_year=2025, state="TX"))
+    ca_owed = compute_april_settlement_cents(acc, TaxConfigModel(enabled=True, tax_year=2025, state="CA"))
+    assert ca_owed > tx_owed
+
+
+    # PL 119-21 SALT cap defaults ($40,000 single vs $20,000 married_separate)
+    salt_acc = YearTaxAccumulator(2025)
+    salt_acc.ytd_taxable_ordinary_cents = 150_000_00
+    salt_acc.ytd_mortgage_interest_cents = 10_000_00
+    salt_acc.ytd_property_tax_cents = 45_000_00
+    single_2025_owed = compute_april_settlement_cents(salt_acc, TaxConfigModel(enabled=True, tax_year=2025, filing_status="single"))
+    mfs_2025_owed = compute_april_settlement_cents(
+        salt_acc, TaxConfigModel(enabled=True, tax_year=2025, filing_status="married_separate")
+    )
+    assert mfs_2025_owed > single_2025_owed
+
+
+def test_ten_year_bracket_inflation_indexing() -> None:
+    acc = YearTaxAccumulator(2035)
+    acc.ytd_taxable_ordinary_cents = 120_000_00
+    indexed_cfg = TaxConfigModel(enabled=True, tax_year=2025, index_tax_brackets=True)
+    nominal_cfg = TaxConfigModel(enabled=True, tax_year=2025, index_tax_brackets=False)
+    indexed_tax = compute_april_settlement_cents(acc, indexed_cfg, inflation_index=1.35)
+    nominal_tax = compute_april_settlement_cents(acc, nominal_cfg, inflation_index=1.35)
+    assert indexed_tax < nominal_tax
+
+    def _run_horizon(index_brackets: bool) -> float:
+        scenario = ScenarioModel(
+            start=date(2026, 1, 1),
+            days=3650,
+            inflation=InflationModel(rate=0.03),
+            accounts={"checking": AccountModel(kind="checking", balance=50_000.0)},
+            paychecks=[
+                PaycheckModel(
+                    name="Salary",
+                    schedule=ScheduleModel(biweekly="fri"),
+                    annual_salary=110_000.0,
+                    annual_raise_pct=0.03,
+                )
+            ],
+            taxes=TaxConfigModel(enabled=True, tax_year=2026, index_tax_brackets=index_brackets),
+        )
+        ledger = run(scenario)
+        return float(ledger.daily_records[-1]["checking"])
+
+    assert _run_horizon(True) > _run_horizon(False)
 
 
 def test_bundled_scenarios_start_within_table_range() -> None:

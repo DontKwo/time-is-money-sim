@@ -1,5 +1,6 @@
 import argparse
 import json
+import multiprocessing
 import sys
 from pathlib import Path
 import glob
@@ -21,6 +22,7 @@ from lifesim.plots import (
     plot_sensitivity_tornado,
 )
 from lifesim.montecarlo import run_monte_carlo
+from lifesim.backtest import run_historical_backtest
 from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.db import export_ledger_to_sqlite
 from lifesim.report import generate_html_report
@@ -30,12 +32,13 @@ from lifesim.validation import validate_scenario_yaml
 
 
 def main() -> int:
+    multiprocessing.freeze_support()
 
     parser = argparse.ArgumentParser(prog="lifesim", description="TimeIsMoneySim")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("args", nargs="*", default=[], help="Optional 'validate' command followed by file, or just path to scenario YAML")
-    parser.add_argument("--out-ledger", type=str, default="ledger.csv", help="Output ledger CSV path")
-    parser.add_argument("--out-plot", type=str, default="balances.png", help="Output plot PNG path")
+    parser.add_argument("--out-ledger", type=str, default=None, help="Optional output ledger CSV path")
+    parser.add_argument("--out-plot", type=str, default=None, help="Optional output plot PNG path")
     parser.add_argument(
         "--set",
         dest="overrides",
@@ -65,6 +68,14 @@ def main() -> int:
     parser.add_argument("--real-dollars", action="store_true", help="Deflate output metrics and charts into constant purchasing power dollars")
     parser.add_argument("--batch", type=str, default=None, help="Run multiple scenarios matching a glob pattern")
     parser.add_argument("--out-batch-csv", type=str, default=None, help="Export batch results to CSV path")
+    parser.add_argument(
+        "--backtest",
+        nargs="?",
+        const=1.0,
+        type=float,
+        default=None,
+        help="Replay historical US stock/bond return windows (optional equity weight 0.0-1.0, default 1.0)",
+    )
 
     args = parser.parse_args()
 
@@ -150,12 +161,25 @@ def main() -> int:
         ledger.metrics = compute_summary(scenario, ledger)
 
     dataframe = ledger.to_df()
+    daily_dataframe = ledger.daily_df()
+    nw_metrics = (ledger.metrics or {}).get("net_worth", {})
+    ending_nw = float(nw_metrics.get("ending", 0.0))
+    ending_liquid = float(nw_metrics.get("ending_liquid", 0.0))
+    ending_debt = float(daily_dataframe["total_debt"].iloc[-1]) if (not daily_dataframe.empty and "total_debt" in daily_dataframe.columns) else 0.0
+    achieved_goals = sum(1 for item in ledger.goal_results if item.get("achieved"))
+    print(
+        f"Summary: Ending Net Worth=${ending_nw:,.2f}, "
+        f"Liquid=${ending_liquid:,.2f}, Debt=${ending_debt:,.2f}, "
+        f"Goals={achieved_goals}/{len(ledger.goal_results)}"
+    )
 
-    print(f"Exporting ledger to {args.out_ledger}...")
-    dataframe.to_csv(args.out_ledger, index=False)
+    if args.out_ledger is not None:
+        print(f"Exporting ledger to {args.out_ledger}...")
+        dataframe.to_csv(args.out_ledger, index=False)
 
-    print(f"Generating plot to {args.out_plot}...")
-    plot_balances(dataframe, args.out_plot)
+    if args.out_plot is not None:
+        print(f"Generating plot to {args.out_plot}...")
+        plot_balances(dataframe, args.out_plot)
 
     if args.out_daily is not None:
         daily_dataframe = ledger.daily_df()
@@ -192,6 +216,15 @@ def main() -> int:
         mc_result = run_monte_carlo(scenario, num_runs=args.monte_carlo)
         plot_monte_carlo_fan(mc_result, args.out_mc_plot)
 
+    if args.backtest is not None:
+        bt_result = run_historical_backtest(scenario, stock_weight=float(args.backtest))
+        print(
+            f"Historical Backtest ({bt_result.horizon_years}y, {bt_result.stock_weight * 100:.0f}% stocks): "
+            f"{bt_result.successful_cohorts}/{bt_result.total_cohorts} succeeded ({bt_result.success_rate * 100:.1f}%), "
+            f"Median Ending=${bt_result.median_ending_nw:,.2f}, Worst={bt_result.worst_year} (${bt_result.worst_ending_nw:,.2f})"
+        )
+        print(f"Source: {bt_result.data_source}")
+
     if args.compare is not None:
         named_scenarios = {scenario_path.stem: scenario}
         for other_path_str in args.compare:
@@ -219,4 +252,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     main()

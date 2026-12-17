@@ -46,7 +46,7 @@ lifesim scenarios/template_coast_fire.yaml
 lifesim validate scenarios/template_coast_fire.yaml
 ```
 
-By default, running `lifesim <scenario.yaml>` writes `ledger.csv` and `balances.png` into the current working directory. Pass `--out-ledger` or `--out-plot` to specify custom paths, `--real-dollars` for constant purchasing power, or `lifesim --help` for all flags.
+Running `lifesim <scenario.yaml>` prints a text summary to the console without creating files. Pass `--out-ledger <path>` or `--out-plot <path>` to export CSV or PNG files, `--real-dollars` for constant purchasing power, or `lifesim --help` for all flags.
 
 ## Related Documentation
 

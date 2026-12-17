@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import date, timedelta
 from functools import partial
 from http.server import ThreadingHTTPServer
@@ -10,6 +11,8 @@ from pathlib import Path
 import tempfile
 import threading
 import urllib.request
+
+import pytest
 
 from lifesim.gui import GuiHandler, capture_screenshot, resolve_base_dir, run_self_test
 
@@ -156,6 +159,84 @@ def test_gui_templates_and_downsampling() -> None:
             assert bal_dates[-1] == expected_end.isoformat()
             assert len(sim["chartData"]["networth"]["total_net_worth"]) == len(bal_dates)
             assert len(sim["chartData"]["cashflow"]["months"]) >= 12
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_gui_new_endpoints_library_backtest_crisis_exports(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify backtest, crisis test, library CRUD, real dollars, cancel, HTML and SQLite endpoints."""
+    monkeypatch.setenv("TIMEISMONEYSIM_DATA_DIR", str(tmp_path / "sim_store"))
+    base_dir = resolve_base_dir()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(GuiHandler, base_dir))
+    base_url = f"http://127.0.0.1:{server.server_address[1]}/"
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        saved = _post_json(
+            f"{base_url}api/library/save",
+            {
+                "name": "My FIRE Copy",
+                "config": {
+                    "start": "2026-01-01",
+                    "days": 365,
+                    "accounts": {
+                        "checking": {"kind": "checking", "balance": 5000.0},
+                        "brokerage": {"kind": "investment", "balance": 100000.0, "expected_return": 0.08},
+                    },
+                    "taxes": {"enabled": True, "tax_year": 2026, "state": "CA"},
+                    "rmd_enabled": True,
+                    "birth_date": "1955-01-01",
+                },
+            },
+        )
+        assert saved["ok"] is True
+        assert saved["item"]["id"] == "My_FIRE_Copy"
+
+        dup = _post_json(f"{base_url}api/library/duplicate", {"id": "My_FIRE_Copy"})
+        assert dup["ok"] is True and len(dup["scenarios"]) == 2
+
+        sim = _post_json(
+            f"{base_url}api/simulate",
+            {"scenario": "template_coast_fire.yaml", "days": 365, "realDollars": True, "png": False},
+        )
+        assert sim["ok"] is True and sim["realDollars"] is True
+        assert sim["taxYear"] == 2026
+
+        bt = _post_json(
+            f"{base_url}api/backtest",
+            {"scenario": "template_coast_fire.yaml", "days": 365, "stockWeight": 1.0},
+        )
+        assert bt["ok"] is True
+        analytics = bt["chartData"]["analytics"]
+        assert analytics["kind"] == "backtest"
+        assert analytics["totalCohorts"] > 50
+        assert "NYU Stern" in analytics["dataSource"]
+
+        crisis = _post_json(
+            f"{base_url}api/crisis",
+            {"scenario": "template_coast_fire.yaml", "days": 730, "crisisType": "2008_gfc"},
+        )
+        assert crisis["ok"] is True and crisis["crisis"]["crisisType"] == "2008_gfc"
+
+        html_out = _post_json(
+            f"{base_url}api/export-html",
+            {"scenario": "template_coast_fire.yaml", "days": 90},
+        )
+        assert html_out["ok"] is True and "<!DOCTYPE html>" in html_out["html"]
+
+        sql_out = _post_json(
+            f"{base_url}api/export-sqlite",
+            {"scenario": "template_coast_fire.yaml", "days": 90},
+        )
+        assert sql_out["ok"] is True
+        assert base64.b64decode(sql_out["sqliteBase64"]).startswith(b"SQLite format 3\x00")
+
+        deleted = _post_json(f"{base_url}api/library/delete", {"id": dup["id"]})
+        assert deleted["ok"] is True and len(deleted["scenarios"]) == 1
     finally:
         server.shutdown()
         server.server_close()

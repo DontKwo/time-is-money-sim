@@ -528,3 +528,52 @@ flows: []
     assert "accounts.checking.balance" in captured.out
     assert "1000.0" in captured.out
     assert "2000.0" in captured.out
+
+
+def test_cli_no_default_output_files_created(tmp_path: Path, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    scenario_file = tmp_path / "clean_run.yaml"
+    scenario_file.write_text(
+        """
+start: 2026-01-01
+days: 15
+accounts:
+  checking: {balance: 2500}
+flows:
+  - name: Pay
+    type: income
+    to: checking
+    schedule: {monthly: 1}
+    amount: {fixed: 500}
+""",
+        encoding="utf-8",
+    )
+    with patch.object(sys, "argv", ["lifesim", str(scenario_file)]):
+        rc = main()
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert "Summary:" in captured.out
+    assert "Ending Net Worth=" in captured.out
+    assert not (tmp_path / "ledger.csv").exists()
+    assert not (tmp_path / "balances.png").exists()
+
+
+def test_cli_backtest_flag(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    scenario_file = tmp_path / "bt_run.yaml"
+    scenario_file.write_text(
+        """
+start: 2026-01-01
+days: 365
+accounts:
+  checking: {balance: 2000}
+  brokerage: {kind: investment, balance: 50000, expected_return: 0.08}
+flows: []
+""",
+        encoding="utf-8",
+    )
+    with patch.object(sys, "argv", ["lifesim", str(scenario_file), "--backtest", "0.75"]):
+        rc = main()
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert "Historical Backtest (1y, 75% stocks):" in captured.out
+    assert "NYU Stern" in captured.out

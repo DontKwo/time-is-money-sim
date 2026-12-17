@@ -6,7 +6,7 @@ from typing import Optional, Dict, List, Any, Union, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from lifesim.tax_tables import LTCG_RATES, ORDINARY_RATES, get_table
+from lifesim.tax_tables import LTCG_RATES, ORDINARY_RATES, default_tax_year, get_state_preset, get_table
 
 
 class RateStepModel(BaseModel):
@@ -302,9 +302,11 @@ class Retirement401kSpec(BaseModel):
     traditional_account: Optional[str] = "traditional_401k"
     roth_account: Optional[str] = None
     employer_match: Optional[EmployerMatchSpec] = None
-    annual_employee_limit: float = 23500.0
+    annual_employee_limit: float = Field(
+        default_factory=lambda: float(get_table(default_tax_year()).limit_401k_elective)
+    )
     catch_up_limit: float = 0.0
-    annual_total_limit: float = 70000.0
+    annual_total_limit: float = Field(default_factory=lambda: float(get_table(default_tax_year()).limit_401k_total))
 
 
 class FSASpec(BaseModel):
@@ -320,7 +322,7 @@ class HSASpec(BaseModel):
     employee_pct: float = 0.0
     employer_per_period: float = 0.0
     employer_annual_seed: float = 0.0
-    annual_limit: float = 4300.0
+    annual_limit: float = Field(default_factory=lambda: float(get_table(default_tax_year()).hsa_limit_self))
 
 
 class ESPPSpec(BaseModel):
@@ -536,53 +538,65 @@ class TaxBracket(BaseModel):
     threshold: float  # floor of the bracket in dollars (0.0 for first bracket)
 
 
-def default_single_federal_brackets() -> List[TaxBracket]:
-    return [
-        TaxBracket(rate=0.10, threshold=0.0),
-        TaxBracket(rate=0.12, threshold=11925.0),
-        TaxBracket(rate=0.22, threshold=48475.0),
-        TaxBracket(rate=0.24, threshold=103350.0),
-        TaxBracket(rate=0.32, threshold=197300.0),
-        TaxBracket(rate=0.35, threshold=250525.0),
-        TaxBracket(rate=0.37, threshold=626350.0),
-    ]
+def default_single_federal_brackets(tax_year: Optional[int] = None) -> List[TaxBracket]:
+    """Return single-filer ordinary income brackets for tax_year or the newest supported table."""
+    floors = get_table(tax_year if tax_year is not None else default_tax_year()).ordinary["single"]
+    return [TaxBracket(rate=rate, threshold=float(floor)) for rate, floor in zip(ORDINARY_RATES, floors)]
 
 
-def default_single_ltcg_brackets() -> List[TaxBracket]:
-    return [
-        TaxBracket(rate=0.00, threshold=0.0),
-        TaxBracket(rate=0.15, threshold=48350.0),
-        TaxBracket(rate=0.20, threshold=533400.0),
-    ]
+def default_single_ltcg_brackets(tax_year: Optional[int] = None) -> List[TaxBracket]:
+    """Return single-filer long-term capital gains brackets for tax_year or the newest supported table."""
+    floors = get_table(tax_year if tax_year is not None else default_tax_year()).ltcg["single"]
+    return [TaxBracket(rate=rate, threshold=float(floor)) for rate, floor in zip(LTCG_RATES, floors)]
 
 
 class TaxConfigModel(BaseModel):
     enabled: bool = False
     filing_status: Literal["single", "married_joint", "married_separate", "head_of_household"] = "single"
-    tax_year: int = 2025
+    tax_year: int = Field(default_factory=default_tax_year)
     standard_deduction: Optional[float] = None
     salt_cap: Optional[float] = None
     federal_brackets: List[TaxBracket] = Field(default_factory=default_single_federal_brackets)
     ltcg_brackets: List[TaxBracket] = Field(default_factory=default_single_ltcg_brackets)
+    state: Optional[str] = None
     state_flat_rate: float = 0.0
     state_brackets: List[TaxBracket] = Field(default_factory=list)
-    ss_wage_base: float = 176100.0
+    ss_wage_base: float = Field(default_factory=lambda: float(get_table(default_tax_year()).ss_wage_base))
     additional_medicare_threshold: float = 200000.0
     april_true_up: bool = True
+    index_tax_brackets: bool = True
     settlement_account: str = "checking"
 
     @model_validator(mode="after")
     def _fill_from_tax_table(self) -> "TaxConfigModel":
-        """Fill brackets and wage base from the tax table unless the scenario set them."""
+        """Fill federal, wage base, and optional state preset brackets unless explicitly overridden."""
         table = get_table(self.tax_year)
         if "federal_brackets" not in self.model_fields_set:
             floors = table.ordinary[self.filing_status]
-            self.federal_brackets = [TaxBracket(rate=r, threshold=float(f)) for r, f in zip(ORDINARY_RATES, floors)]
+            object.__setattr__(
+                self,
+                "federal_brackets",
+                [TaxBracket(rate=r, threshold=float(f)) for r, f in zip(ORDINARY_RATES, floors)],
+            )
         if "ltcg_brackets" not in self.model_fields_set:
             floors = table.ltcg[self.filing_status]
-            self.ltcg_brackets = [TaxBracket(rate=r, threshold=float(f)) for r, f in zip(LTCG_RATES, floors)]
+            object.__setattr__(
+                self,
+                "ltcg_brackets",
+                [TaxBracket(rate=r, threshold=float(f)) for r, f in zip(LTCG_RATES, floors)],
+            )
         if "ss_wage_base" not in self.model_fields_set:
-            self.ss_wage_base = float(table.ss_wage_base)
+            object.__setattr__(self, "ss_wage_base", float(table.ss_wage_base))
+        if self.state is not None:
+            preset = get_state_preset(self.state)
+            object.__setattr__(self, "state", preset.code)
+            if "state_brackets" not in self.model_fields_set:
+                pairs = preset.brackets_by_status[self.filing_status]
+                object.__setattr__(
+                    self,
+                    "state_brackets",
+                    [TaxBracket(rate=r, threshold=float(t)) for r, t in pairs],
+                )
         return self
 
 
@@ -712,6 +726,30 @@ class ScenarioModel(BaseModel):
             if goal.kind == "account_balance":
                 check_account_name("goal", goal.name, goal.account)
 
+        return self
+
+    @model_validator(mode="after")
+    def _apply_tax_year_defaults(self) -> "ScenarioModel":
+        """Default omitted tax_year and annual IRS limits from the scenario start year."""
+        resolved_year = (
+            self.taxes.tax_year
+            if (self.taxes is not None and "tax_year" in self.taxes.model_fields_set)
+            else default_tax_year(self.start.year)
+        )
+        if self.taxes is not None and "tax_year" not in self.taxes.model_fields_set:
+            object.__setattr__(self.taxes, "tax_year", resolved_year)
+            self.taxes._fill_from_tax_table()
+
+        year_table = get_table(resolved_year)
+        for paycheck in self.paychecks:
+            if paycheck.retirement_401k is not None:
+                ret_spec = paycheck.retirement_401k
+                if "annual_employee_limit" not in ret_spec.model_fields_set:
+                    object.__setattr__(ret_spec, "annual_employee_limit", float(year_table.limit_401k_elective))
+                if "annual_total_limit" not in ret_spec.model_fields_set:
+                    object.__setattr__(ret_spec, "annual_total_limit", float(year_table.limit_401k_total))
+            if paycheck.hsa is not None and "annual_limit" not in paycheck.hsa.model_fields_set:
+                object.__setattr__(paycheck.hsa, "annual_limit", float(year_table.hsa_limit_self))
         return self
 
 

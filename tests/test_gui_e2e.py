@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+from functools import partial
 import importlib
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
+
+from lifesim.gui import GuiHandler, GuiHttpServer, resolve_base_dir
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -91,11 +95,14 @@ def _head_commit() -> str:
 
 
 @pytest.fixture(scope="module")
-def server_url() -> Iterator[str]:
+def server_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     """Start the loopback GUI server and yield its base URL."""
+    env = dict(os.environ)
+    env["TIMEISMONEYSIM_DATA_DIR"] = str(tmp_path_factory.mktemp("e2e_data"))
     proc = subprocess.Popen(
         [sys.executable, "-m", "lifesim.gui", "--headless-server", "0"],
         cwd=str(REPO_ROOT),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -159,18 +166,47 @@ def test_every_control_with_real_input(server_url: str, tmp_path: Path) -> None:
         page.locator('[data-testid="scenario.select"]').select_option("example_401k_match.yaml")
         _record("scenario.select", "mouse", "dashboard")
         _type(page, "scenario.days_input", "365", "dashboard")
+        _click(page, "sim.real_dollars_toggle", "dashboard")
+        _wait_status(page, "Simulated")
         _click(page, "sim.run_btn", "dashboard")
         _wait_status(page, "Simulated example_401k")
+        _click(page, "ledger.hide_daily", "dashboard")
         for chart_tab in ("charts.networth_tab", "charts.cashflow_tab", "charts.balances_tab", "charts.analytics_tab", "charts.comparison_tab"):
             _click(page, chart_tab, "charts")
         _click(page, "sim.montecarlo_btn", "dashboard")
         _wait_status(page, "Completed 100 Monte Carlo")
         _click(page, "sim.sensitivity_btn", "dashboard")
         page.wait_for_timeout(1500)
+        _click(page, "sim.backtest_btn", "dashboard")
+        _wait_status(page, "Historical backtest")
+        page.locator('[data-testid="sim.crisis_select"]').select_option("2008_gfc")
+        _record("sim.crisis_select", "mouse", "dashboard")
+        _click(page, "sim.crisis_btn", "dashboard")
+        _wait_status(page, "Crisis stress test")
         with page.expect_download():
             _click(page, "sim.export_btn", "dashboard")
         with page.expect_download():
             _click(page, "sim.export_png_btn", "dashboard")
+        with page.expect_download():
+            _click(page, "sim.export_html_btn", "dashboard")
+        with page.expect_download():
+            _click(page, "sim.export_sqlite_btn", "dashboard")
+
+        # Cancel a multi-decade Monte Carlo run mid-flight with real Cancel click
+        _type(page, "scenario.days_input", "36500", "dashboard")
+        page.locator('[data-testid="sim.montecarlo_btn"]').click()
+        _click(page, "sim.cancel_btn", "dashboard")
+        page.wait_for_function("() => document.body.getAttribute('aria-busy') === null", timeout=20000)
+        _type(page, "scenario.days_input", "365", "dashboard")
+
+        _click(page, "header.display_btn", "dashboard")
+        _type(page, "display.symbol_input", "$", "dashboard")
+        page.locator('[data-testid="display.locale_select"]').select_option("en-US")
+        _record("display.locale_select", "mouse", "dashboard")
+        _click(page, "display.cancel_btn", "dashboard")
+        _click(page, "header.display_btn", "dashboard")
+        _click(page, "display.save_btn", "dashboard")
+        page.wait_for_function("() => document.body.getAttribute('aria-busy') === null", timeout=15000)
         _click(page, "header.theme_toggle", "dashboard")
 
         _click(page, "workspace.studio_tab", "studio")
@@ -181,8 +217,38 @@ def test_every_control_with_real_input(server_url: str, tmp_path: Path) -> None:
         page.locator('[data-testid="studio.start_input"]').fill("2026-02-01")
         page.locator('[data-testid="studio.start_input"]').press("Tab")
         _record("studio.start_input", "keyboard", "studio")
+        _click(page, "studio.tax_enabled_toggle", "studio")
+        page.locator('[data-testid="studio.tax_year_select"]').select_option("2026")
+        _record("studio.tax_year_select", "mouse", "studio")
+        page.locator('[data-testid="studio.filing_status_select"]').select_option("single")
+        _record("studio.filing_status_select", "mouse", "studio")
+        page.locator('[data-testid="studio.state_tax_select"]').select_option("CA")
+        _record("studio.state_tax_select", "mouse", "studio")
+        _click(page, "studio.ss_enabled_toggle", "studio")
+        page.locator('[data-testid="studio.ss_start_input"]').fill("2050-01-01")
+        page.locator('[data-testid="studio.ss_start_input"]').press("Tab")
+        _record("studio.ss_start_input", "keyboard", "studio")
+        _type(page, "studio.ss_benefit_input", "2600", "studio")
+        _click(page, "studio.rmd_enabled_toggle", "studio")
+        page.locator('[data-testid="studio.birth_date_input"]').fill("1960-01-01")
+        page.locator('[data-testid="studio.birth_date_input"]').press("Tab")
+        _record("studio.birth_date_input", "keyboard", "studio")
+        _type(page, "studio.library_name_input", "E2E Saved Plan", "studio")
+        _click(page, "studio.save_library_btn", "studio")
+        page.wait_for_selector('[data-testid="studio.library_del_E2E_Saved_Plan"]', timeout=10000)
+        page.locator('[data-testid="studio.library_del_E2E_Saved_Plan"]').click()
+        _click(page, "studio.confirm_cancel", "studio")
         for add_btn in ("studio.add_account_btn", "studio.add_flow_btn", "studio.add_paycheck_btn", "studio.add_event_btn", "studio.add_policy_btn"):
             _click(page, add_btn, "studio")
+        page.locator('#studioAccountsHost button:has-text("Remove")').last.click()
+        _click(page, "studio.undo", "studio")
+        page.wait_for_timeout(1100)
+        page.reload(wait_until="networkidle")
+        _click(page, "workspace.studio_tab", "studio")
+        _click(page, "studio.start_fresh", "studio")
+        _click(page, "studio.confirm_ok", "studio")
+        _click(page, "studio.load_preset_btn", "studio")
+        page.wait_for_timeout(800)
         with page.expect_download():
             _click(page, "studio.download_yaml_btn", "studio")
         yaml_path = tmp_path / "scenario.yaml"
@@ -200,7 +266,25 @@ def test_every_control_with_real_input(server_url: str, tmp_path: Path) -> None:
         _click(page, "compare.run_btn", "compare")
         page.wait_for_timeout(2000)
         _click(page, "workspace.dashboard_tab", "dashboard")
+        _click(page, "app.assumptions", "dashboard")
+        _click(page, "app.assumptions_close", "dashboard")
         browser.close()
+
+    quit_server = GuiHttpServer(("127.0.0.1", 0), partial(GuiHandler, resolve_base_dir()), app_mode="browser-tab")
+    quit_thread = threading.Thread(target=quit_server.serve_forever, daemon=True)
+    quit_thread.start()
+    try:
+        with sync_api.sync_playwright() as pw_quit:
+            qbrowser = _launch(pw_quit)
+            qpage = qbrowser.new_page(viewport={"width": 1280, "height": 900})
+            qpage.goto(f"http://127.0.0.1:{quit_server.server_address[1]}/", wait_until="networkidle")
+            _click(qpage, "app.quit", "footer")
+            qpage.locator('[data-testid="studio.confirm_ok"]').click()
+            qbrowser.close()
+        quit_thread.join(timeout=5)
+    finally:
+        quit_server.shutdown()
+        quit_server.server_close()
 
     hashed = _attach_source_hashes()
     payload = {
@@ -213,4 +297,4 @@ def test_every_control_with_real_input(server_url: str, tmp_path: Path) -> None:
     }
     if hashed:
         EVIDENCE_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    assert len({entry["control_id"] for entry in INTERACTIONS}) == 31
+    assert len({entry["control_id"] for entry in INTERACTIONS}) >= 50

@@ -1,5 +1,6 @@
 from datetime import timedelta
-from typing import Dict, List
+import threading
+from typing import Dict, List, Optional
 from .config import ScenarioModel
 from .schedule import build_fire_counts
 from .macro import MacroState
@@ -20,7 +21,11 @@ from .steps import (
 )
 
 
-def run(scenario: ScenarioModel) -> Ledger:
+class SimulationCancelledError(Exception):
+    """Raised when a simulation run is cancelled via a cancellation event."""
+
+
+def run(scenario: ScenarioModel, cancel_event: Optional[threading.Event] = None) -> Ledger:
     ledger = Ledger()
     base_seed = scenario.seed if scenario.seed is not None else 42
     macro_rng = derive_rng(base_seed, "macro", "cpi")
@@ -61,6 +66,8 @@ def run(scenario: ScenarioModel) -> Ledger:
     prior_year_balances: Dict[str, int] = {account_name: balance_cents for account_name, balance_cents in balances.items()}
 
     for day_index in range(scenario.days):
+        if cancel_event is not None and cancel_event.is_set():
+            raise SimulationCancelledError("Simulation cancelled by user.")
         current_date = scenario.start + timedelta(days=day_index)
         current_tax_year, tax_state = step_1_macro_rollover(
             day_index, current_date, current_tax_year, tax_state, payroll_state, accounts_manager,

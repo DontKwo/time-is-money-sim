@@ -11,8 +11,9 @@ from .config import (
     default_single_federal_brackets,
 )
 from .macro import MacroState
-from .tax_tables import get_table
+from .tax_tables import default_tax_year, get_table
 from .taxes import (
+    _scale_brackets,
     compute_fica_cents,
     compute_progressive_tax_cents,
 )
@@ -205,7 +206,7 @@ def process_paycheck(
     # 3. Employee 401(k) Traditional & Roth deferrals
     trad_401k_cents = 0
     roth_401k_cents = 0
-    total_415c_cap_cents = 7_000_000
+    total_415c_cap_cents = get_table(tax_config.tax_year if tax_config else default_tax_year()).limit_401k_total * 100
 
     if paycheck.retirement_401k and paycheck.retirement_401k.enabled:
         ret_spec = paycheck.retirement_401k
@@ -298,7 +299,7 @@ def process_paycheck(
     # 5. FICA and Income Tax Withholding
     # HSA contributions explicitly reduce FICA taxable income and ordinary taxable income
     fica_wages_cents = max(0, gross_cents - pretax_med_cents - emp_hsa_cents - emp_fsa_cents)
-    ss_wage_base = tax_config.ss_wage_base if tax_config else 176_100.0
+    ss_wage_base = tax_config.ss_wage_base if tax_config else float(get_table(default_tax_year()).ss_wage_base)
     if macro_state:
         ss_wage_base = macro_state.get_indexed_limit(ss_wage_base, 500.0)
     ss_base_cents = int(round(ss_wage_base * 100.0))
@@ -323,20 +324,29 @@ def process_paycheck(
     else:
         periods = _infer_pay_periods(paycheck)
         annual_projected = taxable_period_wages_cents * periods
-        if tax_config and tax_config.standard_deduction:
+        active_year = tax_config.tax_year if tax_config else default_tax_year()
+        active_table = get_table(active_year)
+        if tax_config and tax_config.standard_deduction is not None:
             std_ded_dollars = tax_config.standard_deduction
         elif tax_config:
-            std_ded_dollars = float(get_table(tax_config.tax_year).standard_deduction[tax_config.filing_status])
+            std_ded_dollars = float(active_table.standard_deduction[tax_config.filing_status])
         else:
-            std_ded_dollars = 15000.0
-        std_ded_cents = int(round(std_ded_dollars * 100.0))
-        fed_brackets = tax_config.federal_brackets if tax_config else default_single_federal_brackets()
+            std_ded_dollars = float(active_table.standard_deduction["single"])
+        bracket_scale = (
+            macro_state.inflation_index
+            if (macro_state and (tax_config is None or tax_config.index_tax_brackets))
+            else 1.0
+        )
+        std_ded_cents = int(round(std_ded_dollars * bracket_scale * 100.0))
+        raw_fed_brackets = tax_config.federal_brackets if tax_config else default_single_federal_brackets()
+        fed_brackets = _scale_brackets(raw_fed_brackets, bracket_scale)
         annual_fed_tax = compute_progressive_tax_cents(max(0, annual_projected - std_ded_cents), fed_brackets)
         fed_withheld_cents = int(round(annual_fed_tax / periods))
 
         if tax_config and tax_config.state_brackets:
             taxable_state = max(0, annual_projected - std_ded_cents)
-            annual_state_tax = compute_progressive_tax_cents(taxable_state, tax_config.state_brackets)
+            state_brackets = _scale_brackets(tax_config.state_brackets, bracket_scale)
+            annual_state_tax = compute_progressive_tax_cents(taxable_state, state_brackets)
         else:
             state_rate = tax_config.state_flat_rate if tax_config else 0.0
             annual_state_tax = int(round(annual_projected * state_rate))
@@ -599,7 +609,7 @@ def process_bonus(
             balances[roth_acc] = balances.get(roth_acc, 0) + roth_401k_cents
             ledger.append(current_date, f"{job_name} Bonus 401k Roth", roth_401k_cents, roth_acc, balances[roth_acc])
 
-    ss_wage_base = tax_config.ss_wage_base if tax_config else 176_100.0
+    ss_wage_base = tax_config.ss_wage_base if tax_config else float(get_table(default_tax_year()).ss_wage_base)
     if macro_state:
         ss_wage_base = macro_state.get_indexed_limit(ss_wage_base, 500.0)
     ss_base_cents = int(round(ss_wage_base * 100.0))

@@ -1,10 +1,15 @@
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any, Callable, Dict, List, Optional
+import multiprocessing
+import os
+import threading
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 
+from .analysis import deflate_daily_records
 from .config import ScenarioModel, RateStepModel
-from .engine import run
+from .engine import SimulationCancelledError, run
 
 
 HISTORICAL_CRISES = {
@@ -103,13 +108,73 @@ class MonteCarloResult:
     summary_metrics: Dict[str, Any] = field(default_factory=dict)
 
 
+def _run_mc_trial_worker(task: Tuple[Dict[str, Any], int, int, bool]) -> Dict[str, Any]:
+    """Execute one seeded Monte Carlo trial inside a spawn-safe worker process."""
+    scenario_data, trial_index, trial_seed, real_dollars = task
+    trial_scenario = ScenarioModel.model_validate(scenario_data)
+    trial_scenario.seed = trial_seed
+    trial_ledger = run(trial_scenario)
+    if real_dollars:
+        trial_ledger.daily_records = deflate_daily_records(trial_ledger.daily_records, trial_ledger.inflation_indices)
+    daily_df = trial_ledger.daily_df()
+    total_days = trial_scenario.days or len(daily_df)
+    nw_vals = daily_df["total_net_worth"].values[:total_days].astype(np.float64)
+    liquid_vals = daily_df["liquid_net_worth"].values[:total_days].astype(np.float64)
+    if "checking" in daily_df.columns:
+        lowest_checking = float(daily_df["checking"].min())
+        ever_overdrawn = bool((daily_df["checking"] < 0.0).any())
+    else:
+        lowest_checking = 0.0
+        ever_overdrawn = False
+    sim_dates = list(daily_df["date"]) if trial_index == 0 else []
+    return {
+        "trial_index": trial_index,
+        "dates": sim_dates,
+        "nw": nw_vals,
+        "liquid": liquid_vals,
+        "lowest_checking": lowest_checking,
+        "ever_overdrawn": ever_overdrawn,
+        "goal_results": trial_ledger.goal_results,
+    }
+
+
+def _collect_trial_into_matrices(
+    trial_result: Dict[str, Any],
+    total_days: int,
+    nw_matrix: np.ndarray,
+    liquid_matrix: np.ndarray,
+    min_checking_runs: np.ndarray,
+    goal_achieved_counts: Dict[str, int],
+    goal_days_to_achieve: Dict[str, List[int]],
+) -> Tuple[bool, bool, List[date]]:
+    """Record a completed trial result into preallocated Monte Carlo matrices."""
+    trial_index = int(trial_result["trial_index"])
+    nw_vals = trial_result["nw"]
+    nw_matrix[trial_index, :] = nw_vals[:total_days]
+    liquid_matrix[trial_index, :] = trial_result["liquid"][:total_days]
+    min_checking_runs[trial_index] = float(trial_result["lowest_checking"])
+    overdrawn = bool(trial_result["ever_overdrawn"])
+    negative_end = bool(nw_matrix[trial_index, -1] < 0.0)
+    for goal_result in trial_result["goal_results"]:
+        goal_name = str(goal_result["name"])
+        if goal_result["achieved"]:
+            goal_achieved_counts[goal_name] = goal_achieved_counts.get(goal_name, 0) + 1
+            if goal_result["days_to_achieve"] is not None:
+                goal_days_to_achieve[goal_name].append(int(goal_result["days_to_achieve"]))
+    return overdrawn, negative_end, list(trial_result.get("dates") or [])
+
+
 def run_monte_carlo(
     scenario: ScenarioModel,
     num_runs: int = 500,
     progress: Callable[[int, int], None] | None = None,
+    workers: int | None = None,
+    cancel_event: Optional[threading.Event] = None,
+    real_dollars: bool = False,
 ) -> MonteCarloResult:
+    """Run seeded Monte Carlo trials serially or in parallel and compute percentile fans."""
     base_seed = scenario.seed if scenario.seed is not None else 42
-    total_days = scenario.days
+    total_days = int(scenario.days or 1)
 
     nw_matrix = np.zeros((num_runs, total_days), dtype=np.float64)
     liquid_matrix = np.zeros((num_runs, total_days), dtype=np.float64)
@@ -121,40 +186,100 @@ def run_monte_carlo(
     goal_days_to_achieve: Dict[str, List[int]] = {goal.name: [] for goal in scenario.goals}
     sim_dates: List[date] = []
 
-    for trial_index in range(num_runs):
-        trial_seed = (base_seed + trial_index * 10007) % (2**31)
-        trial_scenario = scenario.model_copy(deep=True)
-        trial_scenario.seed = trial_seed
+    cpu_budget = max(1, min(os.cpu_count() or 1, num_runs))
+    resolved_workers = cpu_budget if workers is None else max(1, min(workers, num_runs))
+    use_parallel = resolved_workers > 1 and num_runs >= 16
 
-        trial_ledger = run(trial_scenario)
-        daily_df = trial_ledger.daily_df()
+    if use_parallel:
+        scenario_data = scenario.model_dump(mode="python")
+        tasks = [
+            (scenario_data, trial_index, (base_seed + trial_index * 10007) % (2**31), real_dollars)
+            for trial_index in range(num_runs)
+        ]
+        spawn_ctx = multiprocessing.get_context("spawn")
+        completed_count = 0
+        pool = ProcessPoolExecutor(max_workers=resolved_workers, mp_context=spawn_ctx)
+        cancelled_run = False
+        try:
+            pending = {pool.submit(_run_mc_trial_worker, task) for task in tasks}
+            while pending:
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled_run = True
+                    raise SimulationCancelledError("Monte Carlo simulation cancelled by user.")
+                done_now, pending = wait(pending, timeout=0.1, return_when=FIRST_COMPLETED)
+                for fut in done_now:
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled_run = True
+                        raise SimulationCancelledError("Monte Carlo simulation cancelled by user.")
+                    trial_result = fut.result()
+                    overdrawn, negative_end, dates_candidate = _collect_trial_into_matrices(
+                        trial_result,
+                        total_days,
+                        nw_matrix,
+                        liquid_matrix,
+                        min_checking_runs,
+                        goal_achieved_counts,
+                        goal_days_to_achieve,
+                    )
+                    if overdrawn:
+                        ever_overdrawn_count += 1
+                    if negative_end:
+                        negative_ending_nw_count += 1
+                    if trial_result["trial_index"] == 0 and dates_candidate:
+                        sim_dates = dates_candidate
+                    completed_count += 1
+                    if progress is not None:
+                        progress(completed_count, num_runs)
+        except SimulationCancelledError:
+            cancelled_run = True
+            for proc in getattr(pool, "_processes", {}).values():
+                proc.terminate()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        finally:
+            if not cancelled_run:
+                pool.shutdown(wait=True)
+    else:
+        for trial_index in range(num_runs):
+            if cancel_event is not None and cancel_event.is_set():
+                raise SimulationCancelledError("Monte Carlo simulation cancelled by user.")
+            trial_seed = (base_seed + trial_index * 10007) % (2**31)
+            trial_scenario = scenario.model_copy(deep=True)
+            trial_scenario.seed = trial_seed
 
-        if trial_index == 0:
-            sim_dates = list(daily_df["date"])
+            trial_ledger = run(trial_scenario, cancel_event=cancel_event)
+            if real_dollars:
+                trial_ledger.daily_records = deflate_daily_records(
+                    trial_ledger.daily_records, trial_ledger.inflation_indices
+                )
+            daily_df = trial_ledger.daily_df()
 
-        nw_matrix[trial_index, :] = daily_df["total_net_worth"].values[:total_days]
-        liquid_matrix[trial_index, :] = daily_df["liquid_net_worth"].values[:total_days]
+            if trial_index == 0:
+                sim_dates = list(daily_df["date"])
 
-        if "checking" in daily_df.columns:
-            lowest_checking = float(daily_df["checking"].min())
-            min_checking_runs[trial_index] = lowest_checking
-            if (daily_df["checking"] < 0.0).any():
-                ever_overdrawn_count += 1
-        else:
-            min_checking_runs[trial_index] = 0.0
+            nw_matrix[trial_index, :] = daily_df["total_net_worth"].values[:total_days]
+            liquid_matrix[trial_index, :] = daily_df["liquid_net_worth"].values[:total_days]
 
-        if nw_matrix[trial_index, -1] < 0.0:
-            negative_ending_nw_count += 1
+            if "checking" in daily_df.columns:
+                lowest_checking = float(daily_df["checking"].min())
+                min_checking_runs[trial_index] = lowest_checking
+                if (daily_df["checking"] < 0.0).any():
+                    ever_overdrawn_count += 1
+            else:
+                min_checking_runs[trial_index] = 0.0
 
-        for goal_result in trial_ledger.goal_results:
-            goal_name = goal_result["name"]
-            if goal_result["achieved"]:
-                goal_achieved_counts[goal_name] = goal_achieved_counts.get(goal_name, 0) + 1
-                if goal_result["days_to_achieve"] is not None:
-                    goal_days_to_achieve[goal_name].append(goal_result["days_to_achieve"])
+            if nw_matrix[trial_index, -1] < 0.0:
+                negative_ending_nw_count += 1
 
-        if progress is not None:
-            progress(trial_index + 1, num_runs)
+            for goal_result in trial_ledger.goal_results:
+                goal_name = goal_result["name"]
+                if goal_result["achieved"]:
+                    goal_achieved_counts[goal_name] = goal_achieved_counts.get(goal_name, 0) + 1
+                    if goal_result["days_to_achieve"] is not None:
+                        goal_days_to_achieve[goal_name].append(goal_result["days_to_achieve"])
+
+            if progress is not None:
+                progress(trial_index + 1, num_runs)
 
     percentile_levels = [5, 10, 25, 50, 75, 90, 95]
     percentile_keys = ["p5", "p10", "p25", "p50", "p75", "p90", "p95"]

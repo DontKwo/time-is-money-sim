@@ -319,8 +319,10 @@ def test_itemized_deductions_homeowner_tax_savings() -> None:
 
 def test_salt_cap_married_separate_and_joint() -> None:
     # Property tax of $12,000 is capped at $10,000 for single and $5,000 for married separate.
-    single_config = TaxConfigModel(enabled=True, filing_status="single", standard_deduction=10_000.0)
-    separate_config = TaxConfigModel(enabled=True, filing_status="married_separate", standard_deduction=10_000.0)
+    single_config = TaxConfigModel(enabled=True, filing_status="single", standard_deduction=10_000.0, salt_cap=10_000.0)
+    separate_config = TaxConfigModel(
+        enabled=True, filing_status="married_separate", standard_deduction=10_000.0, salt_cap=5_000.0
+    )
 
     tax_state = YearTaxAccumulator(2026)
     tax_state.ytd_taxable_ordinary_cents = 5_000_000
