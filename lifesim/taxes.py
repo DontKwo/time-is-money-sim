@@ -107,6 +107,16 @@ def compute_ltcg_tax_cents(ordinary_taxable_cents: int, ltcg_cents: int, bracket
     return total_tax_cents
 
 
+def _scale_brackets(brackets: List[TaxBracket], inflation_index: float) -> List[TaxBracket]:
+    """Scale tax bracket dollar floors by cumulative inflation while preserving zero thresholds."""
+    if inflation_index <= 0.0 or inflation_index == 1.0:
+        return brackets
+    return [
+        TaxBracket(rate=bracket.rate, threshold=round(bracket.threshold * inflation_index, 2))
+        for bracket in brackets
+    ]
+
+
 def compute_april_settlement_cents(
     tax_state: YearTaxAccumulator,
     config: TaxConfigModel,
@@ -119,7 +129,8 @@ def compute_april_settlement_cents(
     else:
         standard_deduction_dollars = float(table.standard_deduction[config.filing_status])
 
-    standard_deduction_cents = int(round(standard_deduction_dollars * 100.0))
+    scale = inflation_index if (config.index_tax_brackets and inflation_index > 0.0) else 1.0
+    standard_deduction_cents = int(round(standard_deduction_dollars * scale * 100.0))
 
     if config.salt_cap is not None:
         salt_cap_cents = int(round(config.salt_cap * 100.0))
@@ -133,17 +144,21 @@ def compute_april_settlement_cents(
     ordinary_gross_cents = tax_state.ytd_taxable_ordinary_cents + tax_state.ytd_taxable_interest_cents + tax_state.ytd_529_non_qualified_earnings_cents
     taxable_ordinary_cents = max(0, ordinary_gross_cents - deductions_cents)
 
-    fed_ordinary_tax_cents = compute_progressive_tax_cents(taxable_ordinary_cents, config.federal_brackets)
+    fed_brackets = _scale_brackets(config.federal_brackets, scale)
+    ltcg_brackets = _scale_brackets(config.ltcg_brackets, scale)
+    state_brackets = _scale_brackets(config.state_brackets, scale)
+
+    fed_ordinary_tax_cents = compute_progressive_tax_cents(taxable_ordinary_cents, fed_brackets)
     total_ltcg_cents = tax_state.ytd_realized_cap_gains_cents + tax_state.ytd_qualified_dividends_cents
-    fed_ltcg_tax_cents = compute_ltcg_tax_cents(taxable_ordinary_cents, total_ltcg_cents, config.ltcg_brackets)
+    fed_ltcg_tax_cents = compute_ltcg_tax_cents(taxable_ordinary_cents, total_ltcg_cents, ltcg_brackets)
 
     penalty_529_cents = int(round(tax_state.ytd_529_non_qualified_earnings_cents * 0.10))
     total_fed_tax_cents = fed_ordinary_tax_cents + fed_ltcg_tax_cents + penalty_529_cents
 
     combined_state_taxable = taxable_ordinary_cents + total_ltcg_cents
     combined_state_taxable = max(0, combined_state_taxable - tax_state.ytd_state_529_deductible_cents)
-    if config.state_brackets:
-        total_state_tax_cents = compute_progressive_tax_cents(combined_state_taxable, config.state_brackets)
+    if state_brackets:
+        total_state_tax_cents = compute_progressive_tax_cents(combined_state_taxable, state_brackets)
     else:
         total_state_tax_cents = int(round(combined_state_taxable * config.state_flat_rate))
 

@@ -1,9 +1,11 @@
 from datetime import date
+import threading
 import pytest
 import numpy as np
 from lifesim.config import ScenarioModel
-from lifesim.engine import run
+from lifesim.engine import SimulationCancelledError, run
 from lifesim.montecarlo import run_monte_carlo, simulate_historical_crisis
+from lifesim.backtest import HISTORICAL_ANNUAL_RETURNS, run_historical_backtest
 from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.analysis import monthly_rollup_df, category_summary_df, recommend_traditional_vs_roth
 
@@ -242,3 +244,75 @@ def test_historical_crisis_simulate() -> None:
 
     with pytest.raises(ValueError):
         simulate_historical_crisis(scenario, "unknown_crisis")
+
+
+def test_monte_carlo_parallel_matches_serial() -> None:
+    scenario = ScenarioModel(
+        start=date(2026, 1, 1),
+        days=45,
+        seed=77,
+        accounts={
+            "checking": {"kind": "checking", "balance": 6000.0},
+            "brokerage": {"kind": "investment", "balance": 25000.0, "expected_return": 0.08, "volatility": 0.16},
+        },
+        flows=[{"name": "Living", "type": "expense", "schedule": {"weekly": "fri"}, "amount": {"fixed": 125.0}}],
+        goals=[{"name": "Reserve", "kind": "net_worth", "target_amount": 30000.0}],
+    )
+    serial = run_monte_carlo(scenario, num_runs=20, workers=1)
+    parallel = run_monte_carlo(scenario, num_runs=20, workers=2)
+    for key in serial.net_worth_percentiles:
+        np.testing.assert_allclose(parallel.net_worth_percentiles[key], serial.net_worth_percentiles[key])
+        np.testing.assert_allclose(parallel.liquid_net_worth_percentiles[key], serial.liquid_net_worth_percentiles[key])
+    assert parallel.prob_ever_overdrawn == serial.prob_ever_overdrawn
+    assert parallel.prob_negative_ending_net_worth == serial.prob_negative_ending_net_worth
+    assert parallel.min_checking_p5 == serial.min_checking_p5
+    assert parallel.goal_stats == serial.goal_stats
+
+
+def test_simulation_cancellation_stops_engine_and_monte_carlo() -> None:
+    scenario = ScenarioModel(
+        start=date(2026, 1, 1),
+        days=120,
+        accounts={"checking": {"kind": "checking", "balance": 5000.0}},
+    )
+    cancel_ev = threading.Event()
+    cancel_ev.set()
+    with pytest.raises(SimulationCancelledError):
+        run(scenario, cancel_event=cancel_ev)
+    with pytest.raises(SimulationCancelledError):
+        run_monte_carlo(scenario, num_runs=4, cancel_event=cancel_ev, workers=1)
+    with pytest.raises(SimulationCancelledError):
+        run_monte_carlo(scenario, num_runs=20, cancel_event=cancel_ev, workers=2)
+
+
+def test_historical_backtest_runs_cohorts_and_computes_success() -> None:
+    scenario = ScenarioModel(
+        start=date(2026, 1, 1),
+        days=365 * 3,
+        seed=11,
+        accounts={
+            "checking": {"kind": "checking", "balance": 5000.0},
+            "brokerage": {"kind": "investment", "balance": 100_000.0, "expected_return": 0.08},
+        },
+        flows=[
+            {
+                "name": "Living",
+                "type": "expense",
+                "from": "checking",
+                "schedule": {"monthly": 1},
+                "amount": {"fixed": 50.0},
+            }
+        ],
+    )
+    serial_bt = run_historical_backtest(scenario, stock_weight=0.8, workers=1)
+    parallel_bt = run_historical_backtest(scenario, stock_weight=0.8, workers=2)
+    expected_cohorts = len(HISTORICAL_ANNUAL_RETURNS) - 3 + 1
+    assert serial_bt.total_cohorts == expected_cohorts
+    assert parallel_bt.total_cohorts == expected_cohorts
+    assert serial_bt.successful_cohorts == parallel_bt.successful_cohorts
+    assert serial_bt.median_ending_nw == parallel_bt.median_ending_nw
+    assert 0.0 < serial_bt.success_rate <= 1.0
+    assert "NYU Stern" in serial_bt.data_source
+    assert serial_bt.worst_year in (1929, 1930, 1931, 1973, 2000, 2008)
+    with pytest.raises(ValueError):
+        run_historical_backtest(scenario, stock_weight=1.5)

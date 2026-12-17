@@ -14,6 +14,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import math
 import mimetypes
+import multiprocessing
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -33,12 +34,14 @@ from pydantic import ValidationError
 import yaml
 
 from lifesim import __version__
-from lifesim.analysis import monthly_rollup_df
+from lifesim.analysis import compute_summary, deflate_daily_records, monthly_rollup_df
+from lifesim.backtest import HISTORICAL_DATA_SOURCE, run_historical_backtest
 from lifesim.compare import compare_scenarios, run_sensitivity_analysis
 from lifesim.config import ScenarioModel, load_scenario
-from lifesim.engine import run
-from lifesim.montecarlo import run_monte_carlo
-from lifesim.tax_tables import supported_years
+from lifesim.db import export_ledger_to_sqlite
+from lifesim.engine import SimulationCancelledError, run
+from lifesim.montecarlo import HISTORICAL_CRISES, run_monte_carlo, simulate_historical_crisis
+from lifesim.tax_tables import STATE_TAX_PRESETS, default_tax_year, get_state_preset, supported_years
 
 MAX_SIM_DAYS = 36_500
 MAX_BODY_BYTES = 1_048_576
@@ -46,9 +49,14 @@ MAX_PREFS_BYTES = 512_000
 BROWSER_IDLE_TIMEOUT_SEC = 300.0
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_LOCALE_RE = re.compile(r"^[A-Za-z0-9_-]{2,16}$")
+_LIB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _PROGRESS_LOCK = threading.Lock()
 _PROGRESS: dict[str, tuple[int, int]] = {}
+_CANCEL_LOCK = threading.Lock()
+_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _PREFS_LOCK = threading.Lock()
+_LIBRARY_LOCK = threading.Lock()
 _PLOT_LOCK = threading.Lock()
 _APP_LOGGER: logging.Logger | None = None
 _SCENARIO_TITLES = {
@@ -193,6 +201,18 @@ def _save_prefs(updates: dict[str, Any]) -> dict[str, Any]:
         if studio is not None and not isinstance(studio, dict):
             raise ValueError("Studio state must be an object or null.")
         cleaned["studio"] = studio
+    if "realDollars" in updates:
+        cleaned["realDollars"] = bool(updates["realDollars"])
+    if "currencySymbol" in updates:
+        sym = str(updates["currencySymbol"] or "$").strip()
+        if not sym or len(sym) > 4:
+            raise ValueError("Currency symbol must be 1 to 4 characters.")
+        cleaned["currencySymbol"] = sym
+    if "numberLocale" in updates:
+        loc = str(updates["numberLocale"] or "en-US").strip()
+        if not _LOCALE_RE.match(loc):
+            raise ValueError("Number locale format is invalid.")
+        cleaned["numberLocale"] = loc
 
     encoded = json.dumps(cleaned, ensure_ascii=False, indent=2).encode("utf-8")
     if len(encoded) > MAX_PREFS_BYTES:
@@ -471,9 +491,180 @@ def _render_simulation_pngs(ledger: Any) -> dict[str, str]:
         }
 
 
-def _build_simulation_result(scenario: ScenarioModel, label: str, want_png: bool = True) -> dict[str, Any]:
+def _library_dir() -> Path:
+    return user_data_dir() / "scenarios"
+
+
+def _sanitize_library_id(raw_name: str) -> tuple[str, str]:
+    """Return validated filesystem id and human title for a user library scenario."""
+    stripped = str(raw_name or "").strip()
+    if stripped.lower().endswith((".yaml", ".yml")):
+        stripped = stripped.rsplit(".", 1)[0]
+    if not stripped or len(stripped) > 80:
+        raise ValueError("Scenario name must be between 1 and 80 characters.")
+    if any(sep in stripped for sep in ("/", "\\", "\x00")) or ".." in stripped:
+        raise ValueError("Scenario name contains forbidden path characters.")
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", stripped).strip("_")
+    if not safe_id or not _LIB_ID_RE.match(safe_id):
+        raise ValueError("Scenario name must include letters or numbers.")
+    return safe_id, stripped
+
+
+def list_library_scenarios() -> list[dict[str, Any]]:
+    """List saved user scenarios stored in the per-user data directory."""
+    lib_dir = _library_dir()
+    if not lib_dir.is_dir():
+        return []
+    items: list[dict[str, Any]] = []
+    with _LIBRARY_LOCK:
+        paths = sorted(lib_dir.glob("*.yaml"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in paths:
+            try:
+                model = load_scenario(str(path))
+                clean_dict, clean_yaml = _scenario_to_json_yaml(model)
+                items.append({
+                    "id": path.stem,
+                    "name": path.stem.replace("_", " "),
+                    "days": model.days or 365,
+                    "config": clean_dict,
+                    "yamlText": clean_yaml,
+                })
+            except Exception:
+                continue
+    return items
+
+
+def _library_target_path(lib_dir: Path, safe_id: str) -> Path:
+    """Resolve a safe library scenario file strictly inside lib_dir."""
+    if not _LIB_ID_RE.match(safe_id):
+        raise ValueError("Invalid saved scenario identifier.")
+    base_str = os.path.abspath(str(lib_dir))
+    candidate_str = os.path.normpath(os.path.join(base_str, f"{safe_id}.yaml"))
+    if not candidate_str.startswith(base_str + os.sep):
+        raise ValueError("Saved scenario path must stay inside library directory.")
+    return Path(candidate_str)
+
+
+def _lookup_existing_library_file(lib_dir: Path, item_id: str) -> Path:
+    """Return an existing library YAML Path via allow-list directory scan."""
+    if not lib_dir.is_dir():
+        raise FileNotFoundError(f"Saved scenario not found: {item_id}")
+    allowed = {path.stem: path for path in lib_dir.glob("*.yaml") if path.is_file()}
+    found = allowed.get(item_id)
+    if found is None:
+        raise FileNotFoundError(f"Saved scenario not found: {item_id}")
+    return found
+
+
+def save_library_scenario(base_dir: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate and save a Studio or YAML scenario inside the user scenarios folder."""
+    raw_name = str(payload.get("name") or "").strip()
+    safe_id, display_name = _sanitize_library_id(raw_name)
+    scenario, _ = _resolve_scenario_model(base_dir, payload)
+    clean_dict, clean_yaml = _scenario_to_json_yaml(scenario)
+    lib_dir = _library_dir()
+    with _LIBRARY_LOCK:
+        lib_dir.mkdir(parents=True, exist_ok=True)
+        target = _library_target_path(lib_dir, safe_id)
+        target.write_text(clean_yaml, encoding="utf-8")
+    return {
+        "ok": True,
+        "item": {"id": safe_id, "name": display_name, "days": scenario.days or 365, "config": clean_dict, "yamlText": clean_yaml},
+        "scenarios": list_library_scenarios(),
+    }
+
+
+def duplicate_library_scenario(payload: dict[str, Any]) -> dict[str, Any]:
+    """Duplicate an existing saved scenario inside the user scenarios folder."""
+    src_id = str(payload.get("id") or "").strip()
+    if not _LIB_ID_RE.match(src_id):
+        raise ValueError("Invalid saved scenario identifier.")
+    lib_dir = _library_dir()
+    with _LIBRARY_LOCK:
+        src_path = _lookup_existing_library_file(lib_dir, src_id)
+        raw_text = src_path.read_text(encoding="utf-8")
+        existing_stems = {path.stem for path in lib_dir.glob("*.yaml") if path.is_file()}
+        copy_num = 1
+        candidate_id = f"{src_id}_copy"
+        while candidate_id in existing_stems:
+            copy_num += 1
+            candidate_id = f"{src_id}_copy_{copy_num}"
+        dst_path = _library_target_path(lib_dir, candidate_id)
+        dst_path.write_text(raw_text, encoding="utf-8")
+    return {"ok": True, "id": candidate_id, "scenarios": list_library_scenarios()}
+
+
+def delete_library_scenario(payload: dict[str, Any]) -> dict[str, Any]:
+    """Delete a saved scenario from the user scenarios folder."""
+    item_id = str(payload.get("id") or "").strip()
+    if not _LIB_ID_RE.match(item_id):
+        raise ValueError("Invalid saved scenario identifier.")
+    lib_dir = _library_dir()
+    with _LIBRARY_LOCK:
+        target = _lookup_existing_library_file(lib_dir, item_id)
+        target.unlink()
+    return {"ok": True, "scenarios": list_library_scenarios()}
+
+
+def _register_cancel_event(raw_job_id: Any) -> tuple[str, threading.Event | None]:
+    raw_job = str(raw_job_id or "")
+    job_id = raw_job if _JOB_ID_RE.match(raw_job) else ""
+    if not job_id:
+        return "", None
+    ev = threading.Event()
+    with _CANCEL_LOCK:
+        _CANCEL_EVENTS[job_id] = ev
+    return job_id, ev
+
+
+def _release_cancel_event(job_id: str) -> None:
+    if not job_id:
+        return
+    with _CANCEL_LOCK:
+        _CANCEL_EVENTS.pop(job_id, None)
+
+
+def cancel_active_job(job_id: str) -> bool:
+    """Signal a running simulation, Monte Carlo, or backtest job to cancel."""
+    if not _JOB_ID_RE.match(job_id):
+        return False
+    with _CANCEL_LOCK:
+        ev = _CANCEL_EVENTS.get(job_id)
+        if ev is not None:
+            ev.set()
+            return True
+    return False
+
+
+def _deflate_ledger_real(scenario: ScenarioModel, ledger: Any) -> None:
+    """Convert daily snapshots and transaction rows into start-date real purchasing power."""
+    ledger.daily_records = deflate_daily_records(ledger.daily_records, ledger.inflation_indices)
+    for record in ledger.records:
+        factor = ledger.inflation_indices.get(record["date"], 1.0)
+        if factor != 0.0:
+            record["amount"] = round(float(record["amount"]) / factor, 2)
+            record["balance"] = round(float(record["balance"]) / factor, 2)
+    ledger.metrics = compute_summary(scenario, ledger)
+
+
+def _tax_metadata(scenario: ScenarioModel) -> dict[str, Any]:
+    tax_year = scenario.taxes.tax_year if scenario.taxes else default_tax_year(scenario.start.year)
+    tax_state = scenario.taxes.state if (scenario.taxes and scenario.taxes.state) else None
+    tax_state_source = get_state_preset(tax_state).source if tax_state else None
+    return {"taxYear": tax_year, "taxState": tax_state, "taxStateSource": tax_state_source}
+
+
+def _build_simulation_result(
+    scenario: ScenarioModel,
+    label: str,
+    want_png: bool = True,
+    real_dollars: bool = False,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any]:
     """Execute deterministic daily simulation and return chart data and ledger rows."""
-    ledger = run(scenario)
+    ledger = run(scenario, cancel_event=cancel_event)
+    if real_dollars:
+        _deflate_ledger_real(scenario, ledger)
     nw_metrics = ledger.metrics.get("net_worth", {})
     debt_metrics = ledger.metrics.get("debt", {})
     achieved_count = sum(1 for item in ledger.goal_results if item.get("achieved"))
@@ -501,6 +692,7 @@ def _build_simulation_result(scenario: ScenarioModel, label: str, want_png: bool
                 break
 
     daily_df = ledger.daily_df()
+    ending_debt = float(daily_df["total_debt"].iloc[-1]) if (not daily_df.empty and "total_debt" in daily_df.columns) else 0.0
     summary_cols = {"date", "total_net_worth", "liquid_net_worth", "vested_net_worth", "total_assets", "total_debt"}
     if not daily_df.empty:
         sampled_idxs = _downsample_indices(len(daily_df), 300)
@@ -511,17 +703,25 @@ def _build_simulation_result(scenario: ScenarioModel, label: str, want_png: bool
         for col in account_cols:
             col_values = [_safe_float(cell_val) for cell_val in sampled_daily[col].tolist()]
             balance_series.append({"name": col, "values": col_values})
-        balances_data = {"dates": sampled_dates, "series": balance_series}
+        balances_data = {"dates": sampled_dates, "series": balance_series, "realDollars": real_dollars}
         networth_data = {
             "dates": sampled_dates,
             "total_net_worth": [_safe_float(cell_val) for cell_val in sampled_daily["total_net_worth"].tolist()],
             "liquid_net_worth": [_safe_float(cell_val) for cell_val in sampled_daily["liquid_net_worth"].tolist()],
             "total_assets": [_safe_float(cell_val) for cell_val in sampled_daily["total_assets"].tolist()],
             "total_debt": [_safe_float(cell_val) for cell_val in sampled_daily["total_debt"].tolist()],
+            "realDollars": real_dollars,
         }
     else:
-        balances_data = {"dates": [], "series": []}
-        networth_data = {"dates": [], "total_net_worth": [], "liquid_net_worth": [], "total_assets": [], "total_debt": []}
+        balances_data = {"dates": [], "series": [], "realDollars": real_dollars}
+        networth_data = {
+            "dates": [],
+            "total_net_worth": [],
+            "liquid_net_worth": [],
+            "total_assets": [],
+            "total_debt": [],
+            "realDollars": real_dollars,
+        }
 
     cashflow_df = monthly_rollup_df(ledger)
     if not cashflow_df.empty:
@@ -532,19 +732,22 @@ def _build_simulation_result(scenario: ScenarioModel, label: str, want_png: bool
             "income": [_safe_float(cell_val) for cell_val in sampled_cf["income"].tolist()],
             "expenses": [_safe_float(cell_val) for cell_val in sampled_cf["expenses"].tolist()],
             "net_cashflow": [_safe_float(cell_val) for cell_val in sampled_cf["net_cashflow"].tolist()],
+            "realDollars": real_dollars,
         }
     else:
-        cashflow_data = {"months": [], "income": [], "expenses": [], "net_cashflow": []}
+        cashflow_data = {"months": [], "income": [], "expenses": [], "net_cashflow": [], "realDollars": real_dollars}
 
     clean_dict, clean_yaml = _scenario_to_json_yaml(scenario)
+    tax_meta = _tax_metadata(scenario)
     return {
         "ok": True,
         "message": f"Simulated {label} across {scenario.days} days.",
         "defaultChart": "balances",
+        "realDollars": real_dollars,
         "kpis": {
             "endingNetWorth": float(nw_metrics.get("ending", 0.0)),
             "liquidNetWorth": float(nw_metrics.get("ending_liquid", 0.0)),
-            "totalDebt": float(debt_metrics.get("ending", 0.0)),
+            "totalDebt": float(debt_metrics.get("ending", ending_debt)),
             "goalsMet": f"{achieved_count} / {total_goals}",
         },
         "charts": charts,
@@ -555,7 +758,7 @@ def _build_simulation_result(scenario: ScenarioModel, label: str, want_png: bool
         },
         "ledger": rows,
         "ledgerHighlights": highlights,
-        "taxYear": scenario.taxes.tax_year if scenario.taxes else 2025,
+        **tax_meta,
         "csv": csv_text,
         "config": clean_dict,
         "yamlText": clean_yaml,
@@ -570,15 +773,27 @@ def execute_simulation_payload(
     want_png: bool = True,
 ) -> dict[str, Any]:
     """Run deterministic daily simulation from bundled file, YAML, or Studio config."""
+    effective = dict(payload or {})
+    job_id, cancel_ev = _register_cancel_event(effective.get("jobId"))
     try:
-        effective = dict(payload or {})
         effective.setdefault("scenario", scenario_name)
         if days_override is not None:
             effective["days"] = days_override
+        real_dollars = bool(effective.get("realDollars"))
         scenario, label = _resolve_scenario_model(base_dir, effective)
-        return _build_simulation_result(scenario, label, want_png=want_png)
+        return _build_simulation_result(
+            scenario,
+            label,
+            want_png=want_png,
+            real_dollars=real_dollars,
+            cancel_event=cancel_ev,
+        )
+    except SimulationCancelledError:
+        return {"ok": False, "cancelled": True, "error": "Simulation cancelled."}
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
         return {"ok": False, "error": friendly_error(exc)}
+    finally:
+        _release_cancel_event(job_id)
 
 
 def _render_monte_carlo_png(mc_result: Any) -> str:
@@ -598,17 +813,20 @@ def execute_monte_carlo_payload(
     want_png: bool = True,
 ) -> dict[str, Any]:
     """Execute 100 Monte Carlo runs and return percentile fan chart payload."""
+    effective = dict(payload or {})
+    job_id, cancel_ev = _register_cancel_event(effective.get("jobId"))
     try:
-        effective = dict(payload or {})
         effective.setdefault("scenario", scenario_name)
         if days_override is not None:
             effective["days"] = days_override
         scenario, label = _resolve_scenario_model(base_dir, effective)
     except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
+        _release_cancel_event(job_id)
         return {"ok": False, "error": friendly_error(exc)}
 
-    raw_job = str(effective.get("jobId") or "")
-    job_id = raw_job if _JOB_ID_RE.match(raw_job) else ""
+    real_dollars = bool(effective.get("realDollars"))
+    requested_runs = int(effective.get("numRuns") or 100)
+    num_runs = max(1, min(1000, requested_runs))
 
     def _on_progress(done: int, total: int) -> None:
         with _PROGRESS_LOCK:
@@ -617,9 +835,18 @@ def execute_monte_carlo_payload(
     try:
         if job_id:
             with _PROGRESS_LOCK:
-                _PROGRESS[job_id] = (0, 100)
-        mc_result = run_monte_carlo(scenario, num_runs=100, progress=_on_progress if job_id else None)
+                _PROGRESS[job_id] = (0, num_runs)
+        mc_result = run_monte_carlo(
+            scenario,
+            num_runs=num_runs,
+            progress=_on_progress if job_id else None,
+            cancel_event=cancel_ev,
+            real_dollars=real_dollars,
+        )
+    except SimulationCancelledError:
+        return {"ok": False, "cancelled": True, "error": "Monte Carlo simulation cancelled."}
     finally:
+        _release_cancel_event(job_id)
         if job_id:
             with _PROGRESS_LOCK:
                 _PROGRESS.pop(job_id, None)
@@ -629,6 +856,7 @@ def execute_monte_carlo_payload(
     pct = mc_result.net_worth_percentiles
     mc_chart_data = {
         "kind": "montecarlo",
+        "realDollars": real_dollars,
         "dates": [str(mc_result.dates[idx]) for idx in mc_idxs],
         "p10": [_safe_float(pct["p10"][idx]) for idx in mc_idxs],
         "p25": [_safe_float(pct["p25"][idx]) for idx in mc_idxs],
@@ -643,7 +871,8 @@ def execute_monte_carlo_payload(
         "ok": True,
         "message": f"Completed {mc_result.num_runs} Monte Carlo trials for {label}.",
         "defaultChart": "analytics",
-        "taxYear": scenario.taxes.tax_year if scenario.taxes else 2025,
+        "realDollars": real_dollars,
+        **_tax_metadata(scenario),
         "charts": charts,
         "chartData": {"analytics": mc_chart_data},
     }
@@ -696,7 +925,7 @@ def execute_sensitivity_payload(
         "ok": True,
         "message": f"Completed sensitivity sweep for {label}.",
         "defaultChart": "analytics",
-        "taxYear": scenario.taxes.tax_year if scenario.taxes else 2025,
+        **_tax_metadata(scenario),
         "charts": charts,
         "chartData": {
             "analytics": {
@@ -706,6 +935,191 @@ def execute_sensitivity_payload(
             }
         },
     }
+
+
+def _render_backtest_png(bt_result: Any) -> str:
+    plots = importlib.import_module("lifesim.plots")
+    plt = plots.plt
+    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
+        bt_img = Path(tmp_dir) / "backtest.png"
+        fig, ax = plt.subplots(figsize=(10, 5))
+        years = [cohort.start_year for cohort in bt_result.cohorts]
+        values = [cohort.ending_net_worth for cohort in bt_result.cohorts]
+        colors = ["forestgreen" if cohort.succeeded else "crimson" for cohort in bt_result.cohorts]
+        ax.bar(years, values, color=colors)
+        ax.set_title(
+            f"Historical Backtest ({bt_result.horizon_years}y): "
+            f"{bt_result.successful_cohorts}/{bt_result.total_cohorts} Succeeded"
+        )
+        ax.set_xlabel("Starting Year")
+        ax.set_ylabel("Ending Net Worth ($)")
+        ax.grid(True, axis="y", alpha=0.3)
+        fig.tight_layout()
+        fig.savefig(str(bt_img), dpi=140)
+        plt.close(fig)
+        return encode_png_data_url(bt_img)
+
+
+def execute_backtest_payload(
+    base_dir: Path,
+    scenario_name: str,
+    days_override: int | None,
+    payload: dict[str, Any] | None = None,
+    want_png: bool = False,
+) -> dict[str, Any]:
+    """Run historical market return backtest across all valid starting years."""
+    effective = dict(payload or {})
+    job_id, cancel_ev = _register_cancel_event(effective.get("jobId"))
+    try:
+        effective.setdefault("scenario", scenario_name)
+        if days_override is not None:
+            effective["days"] = days_override
+        scenario, label = _resolve_scenario_model(base_dir, effective)
+        stock_weight = float(effective.get("stockWeight", 1.0))
+
+        def _on_progress(done: int, total: int) -> None:
+            if job_id:
+                with _PROGRESS_LOCK:
+                    _PROGRESS[job_id] = (done, total)
+
+        bt = run_historical_backtest(
+            scenario,
+            stock_weight=stock_weight,
+            progress=_on_progress if job_id else None,
+            cancel_event=cancel_ev,
+        )
+        charts = {"analytics": _render_backtest_png(bt)} if want_png else {}
+        return {
+            "ok": True,
+            "message": (
+                f"Historical backtest ({bt.horizon_years}y, {label}): "
+                f"{bt.successful_cohorts}/{bt.total_cohorts} starting years succeeded ({bt.success_rate * 100:.1f}%)."
+            ),
+            "defaultChart": "analytics",
+            **_tax_metadata(scenario),
+            "charts": charts,
+            "chartData": {
+                "analytics": {
+                    "kind": "backtest",
+                    "stockWeight": bt.stock_weight,
+                    "horizonYears": bt.horizon_years,
+                    "totalCohorts": bt.total_cohorts,
+                    "successfulCohorts": bt.successful_cohorts,
+                    "successRate": bt.success_rate,
+                    "dataSource": bt.data_source,
+                    "p10EndingNw": bt.p10_ending_nw,
+                    "medianEndingNw": bt.median_ending_nw,
+                    "p90EndingNw": bt.p90_ending_nw,
+                    "worstYear": bt.worst_year,
+                    "worstEndingNw": bt.worst_ending_nw,
+                    "bestYear": bt.best_year,
+                    "bestEndingNw": bt.best_ending_nw,
+                    "cohorts": [
+                        {
+                            "startYear": c.start_year,
+                            "endingNetWorth": c.ending_net_worth,
+                            "minNetWorth": c.min_net_worth,
+                            "succeeded": c.succeeded,
+                        }
+                        for c in bt.cohorts
+                    ],
+                }
+            },
+        }
+    except SimulationCancelledError:
+        return {"ok": False, "cancelled": True, "error": "Backtest cancelled."}
+    except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
+        return {"ok": False, "error": friendly_error(exc)}
+    finally:
+        _release_cancel_event(job_id)
+        if job_id:
+            with _PROGRESS_LOCK:
+                _PROGRESS.pop(job_id, None)
+
+
+def execute_crisis_payload(
+    base_dir: Path,
+    scenario_name: str,
+    days_override: int | None,
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run deterministic historical crisis sequence stress test in the app."""
+    try:
+        effective = dict(payload or {})
+        effective.setdefault("scenario", scenario_name)
+        if days_override is not None:
+            effective["days"] = days_override
+        crisis_type = str(effective.get("crisisType") or "2008_gfc")
+        scenario, label = _resolve_scenario_model(base_dir, effective)
+        crisis = simulate_historical_crisis(scenario, crisis_type)
+        return {
+            "ok": True,
+            "message": (
+                f"Crisis stress test ({crisis_type}) on {label}: "
+                f"max drawdown {crisis['max_drawdown_pct']:.1f}%, ending ${crisis['end_net_worth']:,.2f}."
+            ),
+            "crisis": {
+                "crisisType": crisis["crisis_type"],
+                "daysSimulated": crisis["days_simulated"],
+                "startNetWorth": crisis["start_net_worth"],
+                "endNetWorth": crisis["end_net_worth"],
+                "maxDrawdownPct": crisis["max_drawdown_pct"],
+                "isBankrupt": crisis["is_bankrupt"],
+            },
+        }
+    except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
+        return {"ok": False, "error": friendly_error(exc)}
+
+
+def execute_export_html_payload(
+    base_dir: Path,
+    scenario_name: str,
+    days_override: int | None,
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Generate self-contained HTML report for download from the app."""
+    try:
+        effective = dict(payload or {})
+        effective.setdefault("scenario", scenario_name)
+        if days_override is not None:
+            effective["days"] = days_override
+        scenario, _ = _resolve_scenario_model(base_dir, effective)
+        ledger = run(scenario)
+        if effective.get("realDollars"):
+            _deflate_ledger_real(scenario, ledger)
+        report_mod = importlib.import_module("lifesim.report")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            report_path = Path(tmp_dir) / "report.html"
+            report_mod.generate_html_report(scenario, ledger, str(report_path))
+            html_text = report_path.read_text(encoding="utf-8")
+        return {"ok": True, "filename": "lifesim_report.html", "html": html_text}
+    except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
+        return {"ok": False, "error": friendly_error(exc)}
+
+
+def execute_export_sqlite_payload(
+    base_dir: Path,
+    scenario_name: str,
+    days_override: int | None,
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Export simulated transaction ledger and daily records as SQLite bytes."""
+    try:
+        effective = dict(payload or {})
+        effective.setdefault("scenario", scenario_name)
+        if days_override is not None:
+            effective["days"] = days_override
+        scenario, _ = _resolve_scenario_model(base_dir, effective)
+        ledger = run(scenario)
+        if effective.get("realDollars"):
+            _deflate_ledger_real(scenario, ledger)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db_path = Path(tmp_dir) / "ledger.sqlite"
+            export_ledger_to_sqlite(ledger, str(db_path))
+            db_b64 = base64.b64encode(db_path.read_bytes()).decode("ascii")
+        return {"ok": True, "filename": "lifesim_ledger.sqlite", "sqliteBase64": db_b64}
+    except (ValueError, KeyError, FileNotFoundError, yaml.YAMLError) as exc:
+        return {"ok": False, "error": friendly_error(exc)}
 
 
 def _render_compare_png(comp_result: Any) -> str:
@@ -884,12 +1298,21 @@ class GuiHandler(BaseHTTPRequestHandler):
                         "app": "TimeIsMoneySim",
                         "version": __version__,
                         "taxYears": list(supported_years()),
+                        "statePresets": [
+                            {"code": p.code, "name": p.name, "taxYear": p.tax_year, "source": p.source}
+                            for p in sorted(STATE_TAX_PRESETS.values(), key=lambda x: x.code)
+                        ],
+                        "historicalCrises": list(HISTORICAL_CRISES.keys()),
+                        "historicalDataSource": HISTORICAL_DATA_SOURCE,
                         "mode": self._app_mode(),
                     },
                 )
                 return
             if req_path == "/api/scenarios":
                 self._send_json(HTTPStatus.OK, {"ok": True, "scenarios": list_available_scenarios(self.base_dir)})
+                return
+            if req_path == "/api/library":
+                self._send_json(HTTPStatus.OK, {"ok": True, "scenarios": list_library_scenarios()})
                 return
             if req_path == "/api/scenario-detail":
                 query = parse_qs(parsed.query)
@@ -952,6 +1375,19 @@ class GuiHandler(BaseHTTPRequestHandler):
                 saved = _save_prefs(payload)
                 self._send_json(HTTPStatus.OK, {"ok": True, "prefs": saved})
                 return
+            if req_path == "/api/cancel":
+                job_id = str(payload.get("jobId") or "")
+                self._send_json(HTTPStatus.OK, {"ok": True, "cancelled": cancel_active_job(job_id)})
+                return
+            if req_path == "/api/library/save":
+                self._send_json(HTTPStatus.OK, save_library_scenario(self.base_dir, payload))
+                return
+            if req_path == "/api/library/duplicate":
+                self._send_json(HTTPStatus.OK, duplicate_library_scenario(payload))
+                return
+            if req_path == "/api/library/delete":
+                self._send_json(HTTPStatus.OK, delete_library_scenario(payload))
+                return
             scenario_name = str(payload.get("scenario", "example_mvp.yaml"))
             days_override = parse_days(payload.get("days"))
             want_png = payload.get("png") is not False
@@ -971,6 +1407,30 @@ class GuiHandler(BaseHTTPRequestHandler):
                 self._send_json(
                     HTTPStatus.OK,
                     execute_sensitivity_payload(self.base_dir, scenario_name, days_override, payload=payload, want_png=want_png),
+                )
+                return
+            if req_path == "/api/backtest":
+                self._send_json(
+                    HTTPStatus.OK,
+                    execute_backtest_payload(self.base_dir, scenario_name, days_override, payload=payload, want_png=want_png),
+                )
+                return
+            if req_path == "/api/crisis":
+                self._send_json(
+                    HTTPStatus.OK,
+                    execute_crisis_payload(self.base_dir, scenario_name, days_override, payload=payload),
+                )
+                return
+            if req_path == "/api/export-html":
+                self._send_json(
+                    HTTPStatus.OK,
+                    execute_export_html_payload(self.base_dir, scenario_name, days_override, payload=payload),
+                )
+                return
+            if req_path == "/api/export-sqlite":
+                self._send_json(
+                    HTTPStatus.OK,
+                    execute_export_sqlite_payload(self.base_dir, scenario_name, days_override, payload=payload),
                 )
                 return
             if req_path == "/api/compare":
@@ -1010,6 +1470,16 @@ def run_self_test(base_url: str) -> None:
         sim = json.loads(resp.read().decode("utf-8"))
         if not sim.get("ok") or not sim.get("charts", {}).get("balances"):
             raise RuntimeError("Self-test failed: simulation or balance chart missing.")
+    mc_req = urllib.request.Request(
+        f"{base_url}api/montecarlo",
+        data=json.dumps({"scenario": scenarios[0]["name"], "days": 30, "numRuns": 16, "png": False}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(mc_req, timeout=60) as resp:
+        mc = json.loads(resp.read().decode("utf-8"))
+        if not mc.get("ok") or mc.get("chartData", {}).get("analytics", {}).get("numRuns") != 16:
+            raise RuntimeError("Self-test failed: parallel Monte Carlo check failed.")
     sys.stdout.write(f"SELF_TEST_OK {base_url}\n")
     sys.stdout.flush()
 
@@ -1097,6 +1567,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     """Launch TimeIsMoneySim loopback HTTP server and desktop UI."""
+    multiprocessing.freeze_support()
     _install_exception_hook()
     args = parse_args(argv)
     base_dir = resolve_base_dir()
@@ -1129,4 +1600,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     raise SystemExit(main())

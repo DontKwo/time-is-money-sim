@@ -8,7 +8,7 @@ Install and run TimeIsMoneySim without Python or command-line tools.
 
 ### Windows
 
-1. Download `TimeIsMoneySim-Windows.exe` from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
+1. Download `TimeIsMoneySim-Windows.exe` (single portable file) or `TimeIsMoneySim-Windows-FastStart.zip` (unzipped folder build for faster cold start) from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 2. Double-click `TimeIsMoneySim-Windows.exe` to open the desktop application.
 3. If **Microsoft Defender SmartScreen** displays *"Windows protected your PC"*:
    - Click **More info**.
@@ -17,9 +17,9 @@ Install and run TimeIsMoneySim without Python or command-line tools.
 
 ### macOS
 
-Built for Apple Silicon (M1 or later). Intel Macs: run from source with `uv`, see the [Developer uv Installation Guide](UV_INSTALLATION.md).
+Built natively for both Apple Silicon (`TimeIsMoneySim-macOS.zip`) and Intel x86_64 Macs (`TimeIsMoneySim-macOS-Intel.zip`).
 
-1. Download `TimeIsMoneySim-macOS.zip` from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
+1. Download `TimeIsMoneySim-macOS.zip` (Apple Silicon) or `TimeIsMoneySim-macOS-Intel.zip` (Intel Mac) from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 2. Unzip the archive and drag **`TimeIsMoneySim.app`** into **Applications**.
 3. On macOS Sonoma and Sequoia, approve independently published apps in **System Settings**:
    - Double-click **`TimeIsMoneySim`** once so macOS registers the blocked prompt, then click **OK** (or **Done**).

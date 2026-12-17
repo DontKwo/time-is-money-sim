@@ -418,3 +418,51 @@ def test_browser_tab_quit_button() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_real_dollars_toggle_currency_state_preset_backtest_and_library(ui_page: Any) -> None:
+    # Toggle Today's dollars, verify axis label updates and preference persists
+    ui_page.click('[data-testid="sim.real_dollars_toggle"]')
+    ui_page.wait_for_function("() => document.body.getAttribute('aria-busy') === null", timeout=15000)
+    svg_text = ui_page.locator("#chartSvgHost").inner_text()
+    assert "Today's Dollars" in svg_text
+
+    # Run historical backtest and verify success share rendered
+    ui_page.fill('[data-testid="scenario.days_input"]', "365")
+    ui_page.click('[data-testid="sim.backtest_btn"]')
+    ui_page.wait_for_function("() => document.body.getAttribute('aria-busy') === null", timeout=30000)
+    bt_text = ui_page.locator("#chartSvgHost").inner_text()
+    assert "Succeeded" in bt_text and "NYU Stern" in bt_text
+
+    # Configure State Tax Preset in Studio and verify footer shows state
+    ui_page.click('[data-testid="workspace.studio_tab"]')
+    ui_page.select_option('[data-testid="studio.state_tax_select"]', "CA")
+    footer_text = ui_page.locator('[data-testid="app.footer"]').inner_text()
+    assert "State: CA" in footer_text
+    assert "Franchise Tax Board" in ui_page.locator('[data-testid="studio.state_source"]').inner_text()
+
+    # Save, Duplicate, and Confirm-Delete scenario in Library
+    ui_page.fill('[data-testid="studio.library_name_input"]', "UI Library Test")
+    ui_page.click('[data-testid="studio.save_library_btn"]')
+    ui_page.wait_for_selector('[data-testid="studio.library_dup_UI_Library_Test"]', timeout=10000)
+    ui_page.click('[data-testid="studio.library_dup_UI_Library_Test"]')
+    ui_page.wait_for_selector('[data-testid="studio.library_del_UI_Library_Test_copy"]', timeout=10000)
+    ui_page.click('[data-testid="studio.library_del_UI_Library_Test_copy"]')
+    assert ui_page.locator("#confirmDialog").is_visible()
+    ui_page.click('[data-testid="studio.confirm_ok"]')
+    ui_page.wait_for_function(
+        "() => !document.querySelector('[data-testid=\"studio.library_del_UI_Library_Test_copy\"]')",
+        timeout=10000,
+    )
+
+    # Display-only currency symbol setting
+    ui_page.click('[data-testid="header.display_btn"]')
+    ui_page.fill('[data-testid="display.symbol_input"]', "€")
+    ui_page.click('[data-testid="display.save_btn"]')
+    ui_page.wait_for_function("() => document.body.getAttribute('aria-busy') === null", timeout=15000)
+    assert "€" in ui_page.locator("#kpiNetWorth").inner_text()
+
+    # Reload page and confirm realDollars + currencySymbol persisted
+    ui_page.reload(wait_until="networkidle")
+    assert ui_page.locator('[data-testid="sim.real_dollars_toggle"]').is_checked()
+    assert "€" in ui_page.locator("#kpiNetWorth").inner_text()

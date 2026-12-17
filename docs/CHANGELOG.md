@@ -2,6 +2,13 @@
 
 All notable changes to TimeIsMoneySim are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **Breaking CLI change**: `lifesim <scenario.yaml>` now prints a console summary and writes `ledger.csv` or `balances.png` only when `--out-ledger` or `--out-plot` is explicitly passed.
+- Monte Carlo simulations now run trials across parallel worker processes with spawn-safe `multiprocessing.freeze_support()` and support mid-run cancellation.
+- Updated default IRS/SSA annual tax tables and limits (`2025` Public Law 119-21 deductions and SALT caps, `2026` IRS Notice 2025-67 / Rev. Proc. 2025-19), added state income tax presets for the ten most populous states, and enabled CPI bracket inflation indexing by default.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

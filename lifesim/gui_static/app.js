@@ -14,6 +14,7 @@
     titleByLabel: {},
     charts: {},
     chartData: {},
+    lastKpis: null,
     lastRequests: {},
     hiddenSeries: {},
     ledgerCsv: "",
@@ -21,7 +22,16 @@
     ledgerHighlights: [],
     activeChartKey: "balances",
     version: "0.2.0",
-    taxYear: 2025,
+    taxYear: 2026,
+    taxState: null,
+    taxStateSource: null,
+    statePresets: [],
+    historicalCrises: [],
+    libraryScenarios: [],
+    realDollars: false,
+    currencySymbol: "$",
+    numberLocale: "en-US",
+    activeJobId: null,
     mode: "app-window",
     studioDirty: false,
     studioSaveTimer: null,
@@ -32,6 +42,15 @@
       start: "2026-01-01",
       days: 365,
       seed: 42,
+      taxEnabled: false,
+      taxYear: 2026,
+      filingStatus: "single",
+      stateCode: "",
+      ssEnabled: false,
+      ssStartDate: "2050-01-01",
+      ssMonthlyBenefit: 2500,
+      rmdEnabled: false,
+      birthDate: "1960-01-01",
       accounts: [
         { name: "checking", kind: "checking", balance: 4000, ratePct: "0", rateUneditable: false, _raw: null, _shown: null },
         { name: "hysa", kind: "hysa", balance: 15000, ratePct: "4.5", rateUneditable: false, _raw: null, _shown: null }
@@ -63,10 +82,16 @@
     return baseMessage + " Done in " + elapsedSec + " s.";
   }
 
-  async function withBusy(label, task) {
+  async function withBusy(label, task, jobId) {
     const buttons = Array.from(document.querySelectorAll("button[data-busy-lock]"));
+    const cancelBtn = document.querySelector('[data-testid="sim.cancel_btn"]');
     const started = Date.now();
+    state.activeJobId = jobId || null;
     buttons.forEach(function (btn) { btn.disabled = true; });
+    if (cancelBtn) {
+      cancelBtn.hidden = !jobId;
+      cancelBtn.disabled = false;
+    }
     document.body.setAttribute("aria-busy", "true");
     setStatus(label + " 0 s", false);
     const tick = window.setInterval(function () {
@@ -78,6 +103,8 @@
       return { value: result, elapsedSec: Math.round((Date.now() - started) / 1000) };
     } finally {
       window.clearInterval(tick);
+      state.activeJobId = null;
+      if (cancelBtn) cancelBtn.hidden = true;
       buttons.forEach(function (btn) { btn.disabled = false; });
       document.body.removeAttribute("aria-busy");
     }
@@ -86,9 +113,11 @@
   function updateFooter() {
     const footerEl = document.getElementById("footerSummary");
     if (!footerEl) return;
+    const statePart = state.taxState ? (" | State: " + state.taxState + " (" + state.taxYear + ")") : "";
     footerEl.textContent =
       "TimeIsMoneySim v" + state.version +
       " | US federal tax tables: " + state.taxYear +
+      statePart +
       " | Estimates for learning and planning. Not financial, tax or investment advice." +
       " | Your scenarios stay on this computer.";
   }
@@ -103,17 +132,30 @@
 
   function formatUsd(value) {
     const n = Number(value) || 0;
-    const body = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return (n < 0 ? "-$" : "$") + body;
+    const sym = state.currencySymbol || "$";
+    const loc = state.numberLocale || "en-US";
+    let body;
+    try {
+      body = Math.abs(n).toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    } catch (_err) {
+      body = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    return (n < 0 ? "-" + sym : sym) + body;
   }
 
   function formatCompactUsd(value) {
     const num = Number(value || 0);
     const abs = Math.abs(num);
     const sign = num < 0 ? "-" : "";
-    if (abs >= 1000000) return sign + "$" + (abs / 1000000).toFixed(2) + "M";
-    if (abs >= 1000) return sign + "$" + (abs / 1000).toFixed(1) + "k";
-    return sign + "$" + Math.round(abs);
+    const sym = state.currencySymbol || "$";
+    if (abs >= 1000000) return sign + sym + (abs / 1000000).toFixed(2) + "M";
+    if (abs >= 1000) return sign + sym + (abs / 1000).toFixed(1) + "k";
+    return sign + sym + Math.round(abs);
+  }
+
+  function yAxisUnitLabel(isReal) {
+    const sym = state.currencySymbol || "$";
+    return sym + (isReal ? " (Today's Dollars)" : " (Nominal)");
   }
 
   function getThemeTokens() {
@@ -332,13 +374,14 @@
     tooltip.hidden = false;
   }
 
-  function renderTimeSeriesSvg(host, chartKey, title, dates, seriesDefs, rerenderFn) {
+  function renderTimeSeriesSvg(host, chartKey, title, dates, seriesDefs, rerenderFn, isReal) {
     if (!dates || dates.length === 0) return false;
     const tokens = getThemeTokens();
     const legendItems = seriesDefs.map(function (s, idx) {
       return { name: s.name, color: s.color || tokens.series[idx % tokens.series.length] };
     });
-    const shell = buildSvgChartShell(host, title, [], chartKey, legendItems, rerenderFn);
+    const fullTitle = title + (isReal ? " (Today's Dollars)" : "");
+    const shell = buildSvgChartShell(host, fullTitle, [], chartKey, legendItems, rerenderFn);
     const svg = shell.svg;
     const tooltip = shell.tooltip;
 
@@ -367,6 +410,9 @@
     }
 
     const placedBoxes = [];
+    appendSafeSvgText(svg, padL + 4, 10, yAxisUnitLabel(isReal), {
+      fill: tokens.textMuted, fontSize: 12, textAnchor: "start", maxChars: 24
+    }, placedBoxes);
     axis.ticks.forEach(function (tick) {
       const yPos = yFor(tick);
       svg.appendChild(createSvgNode("line", {
@@ -486,7 +532,9 @@
       { name: "Expenses", color: tokens.danger },
       { name: "Net Cashflow", color: tokens.series[1] }
     ];
-    const shell = buildSvgChartShell(host, "Monthly Cashflow", [], chartKey, legendItems, rerenderFn);
+    const isReal = Boolean(data.realDollars);
+    const fullTitle = "Monthly Cashflow" + (isReal ? " (Today's Dollars)" : "");
+    const shell = buildSvgChartShell(host, fullTitle, [], chartKey, legendItems, rerenderFn);
     const svg = shell.svg;
     const tooltip = shell.tooltip;
 
@@ -512,6 +560,9 @@
     function yFor(value) { return scaleY(value, axis, padT, plotH); }
 
     const placedBoxes = [];
+    appendSafeSvgText(svg, padL + 4, 10, yAxisUnitLabel(Boolean(data.realDollars)), {
+      fill: tokens.textMuted, fontSize: 12, textAnchor: "start", maxChars: 24
+    }, placedBoxes);
     axis.ticks.forEach(function (tick) {
       const yPos = yFor(tick);
       svg.appendChild(createSvgNode("line", {
@@ -619,7 +670,8 @@
       { name: "25th-75th Band", color: tokens.series[1] },
       { name: "Median (P50)", color: tokens.series[0] }
     ];
-    const shell = buildSvgChartShell(host, "Monte Carlo Net Worth Projection", badges, chartKey, legendItems, rerenderFn);
+    const isReal = Boolean(data.realDollars);
+    const shell = buildSvgChartShell(host, "Monte Carlo Net Worth Projection" + (isReal ? " (Today's Dollars)" : ""), badges, chartKey, legendItems, rerenderFn);
     const svg = shell.svg;
     const tooltip = shell.tooltip;
 
@@ -643,6 +695,9 @@
     function yFor(value) { return scaleY(value, axis, padT, plotH); }
 
     const placedBoxes = [];
+    appendSafeSvgText(svg, padL + 4, 10, yAxisUnitLabel(Boolean(data.realDollars)), {
+      fill: tokens.textMuted, fontSize: 12, textAnchor: "start", maxChars: 24
+    }, placedBoxes);
     axis.ticks.forEach(function (tick) {
       const yPos = yFor(tick);
       svg.appendChild(createSvgNode("line", {
@@ -760,6 +815,9 @@
     function xFor(value) { return scaleXValue(value, axis, padL, plotW); }
 
     const placedBoxes = [];
+    appendSafeSvgText(svg, padL + 4, 10, yAxisUnitLabel(Boolean(data.realDollars)), {
+      fill: tokens.textMuted, fontSize: 12, textAnchor: "start", maxChars: 24
+    }, placedBoxes);
     axis.ticks.forEach(function (tick) {
       const xPos = xFor(tick);
       svg.appendChild(createSvgNode("line", {
@@ -820,11 +878,95 @@
     return true;
   }
 
+  function renderBacktestSvg(host, chartKey, data, rerenderFn) {
+    const cohorts = data.cohorts || [];
+    if (cohorts.length === 0) return false;
+    const tokens = getThemeTokens();
+    const badges = [
+      String(data.successfulCohorts || 0) + "/" + String(data.totalCohorts || cohorts.length) + " Succeeded (" + (Number(data.successRate || 0) * 100).toFixed(1) + "%)",
+      "Median: " + formatCompactUsd(data.medianEndingNw || 0),
+      "Worst: " + String(data.worstYear || "--") + " (" + formatCompactUsd(data.worstEndingNw || 0) + ")",
+      String(data.dataSource || "NYU Stern 1928-2025")
+    ];
+    const legendItems = [
+      { name: "Succeeded Cohort", color: tokens.series[0] },
+      { name: "Shortfall Cohort", color: tokens.danger }
+    ];
+    const shell = buildSvgChartShell(
+      host,
+      "Historical Market Backtest (" + String(data.horizonYears || 1) + "-Year Rolling Windows)",
+      badges,
+      chartKey,
+      legendItems,
+      rerenderFn
+    );
+    const svg = shell.svg;
+    const tooltip = shell.tooltip;
+
+    const vals = cohorts.map(function (c) { return Number(c.endingNetWorth || 0); });
+    const axis = computeAxisTicks(vals, true);
+    const padL = 88;
+    const padR = 24;
+    const padT = 20;
+    const padB = 46;
+    const plotW = 920 - padL - padR;
+    const plotH = 380 - padT - padB;
+    const bandW = plotW / Math.max(cohorts.length, 1);
+    const barW = Math.max(2, bandW * 0.72);
+    function yFor(v) { return scaleY(v, axis, padT, plotH); }
+
+    const placedBoxes = [];
+    appendSafeSvgText(svg, padL + 4, 10, yAxisUnitLabel(Boolean(data.realDollars)), {
+      fill: tokens.textMuted, fontSize: 12, textAnchor: "start", maxChars: 24
+    }, placedBoxes);
+    axis.ticks.forEach(function (tick) {
+      const yPos = yFor(tick);
+      svg.appendChild(createSvgNode("line", {
+        x1: padL, y1: yPos.toFixed(1), x2: padL + plotW, y2: yPos.toFixed(1),
+        stroke: tokens.chartGrid, "stroke-width": "1"
+      }));
+      appendSafeSvgText(svg, padL - 10, yPos, formatCompactUsd(tick), {
+        fill: tokens.textMuted, fontSize: 12, textAnchor: "end", maxChars: 14
+      }, placedBoxes);
+    });
+
+    const yZero = yFor(0);
+    const step = Math.max(1, Math.floor(cohorts.length / 8));
+    cohorts.forEach(function (c, idx) {
+      const cx = padL + (idx + 0.5) * bandW;
+      const yVal = yFor(Number(c.endingNetWorth || 0));
+      const rect = createSvgNode("rect", {
+        x: (cx - barW * 0.5).toFixed(1),
+        y: Math.min(yVal, yZero).toFixed(1),
+        width: barW.toFixed(1),
+        height: Math.max(1, Math.abs(yZero - yVal)).toFixed(1),
+        fill: c.succeeded ? tokens.series[0] : tokens.danger,
+        opacity: "0.86"
+      });
+      rect.addEventListener("mouseenter", function () {
+        showTooltip(tooltip, "Cohort " + c.startYear, [
+          { label: "Ending Net Worth", value: formatUsd(c.endingNetWorth), color: c.succeeded ? tokens.series[0] : tokens.danger },
+          { label: "Min Net Worth", value: formatUsd(c.minNetWorth), color: tokens.textSecondary },
+          { label: "Status", value: c.succeeded ? "Succeeded" : "Shortfall", color: c.succeeded ? tokens.series[0] : tokens.danger }
+        ]);
+      });
+      rect.addEventListener("mouseleave", function () { tooltip.hidden = true; });
+      svg.appendChild(rect);
+      if (idx % step === 0 || idx === cohorts.length - 1) {
+        appendSafeSvgText(svg, cx, 380 - 18, String(c.startYear), {
+          fill: tokens.textMuted, fontSize: 12, textAnchor: "middle", maxChars: 6
+        }, placedBoxes);
+      }
+    });
+    return true;
+  }
+
   function renderChartIntoHost(host, chartKey, rerenderFn) {
     const data = state.chartData[chartKey];
     if (!data) return false;
+    const isReal = Boolean(data.realDollars);
     if (chartKey === "balances") {
-      return renderTimeSeriesSvg(host, chartKey, "Account Balances", data.dates, data.series || [], rerenderFn);
+      return renderTimeSeriesSvg(host, chartKey, "Account Balances", data.dates, data.series || [], rerenderFn, isReal);
     }
     if (chartKey === "networth") {
       const series = [
@@ -833,7 +975,7 @@
         { name: "Total Assets", values: data.total_assets || [] },
         { name: "Total Debt", values: data.total_debt || [] }
       ];
-      return renderTimeSeriesSvg(host, chartKey, "Net Worth Trajectory", data.dates, series, rerenderFn);
+      return renderTimeSeriesSvg(host, chartKey, "Net Worth Trajectory", data.dates, series, rerenderFn, isReal);
     }
     if (chartKey === "cashflow") {
       return renderCashflowSvg(host, chartKey, data, rerenderFn);
@@ -841,9 +983,10 @@
     if (chartKey === "analytics") {
       if (data.kind === "montecarlo") return renderMonteCarloSvg(host, chartKey, data, rerenderFn);
       if (data.kind === "tornado") return renderTornadoSvg(host, chartKey, data, rerenderFn);
+      if (data.kind === "backtest") return renderBacktestSvg(host, chartKey, data, rerenderFn);
     }
     if (chartKey === "comparison") {
-      return renderTimeSeriesSvg(host, chartKey, "Scenario Net Worth Comparison", data.dates, data.series || [], rerenderFn);
+      return renderTimeSeriesSvg(host, chartKey, "Scenario Net Worth Comparison", data.dates, data.series || [], rerenderFn, isReal);
     }
     return false;
   }
@@ -986,21 +1129,30 @@
     host.appendChild(table);
   }
 
+  function renderKpis(kpi) {
+    if (!kpi) return;
+    document.getElementById("kpiNetWorth").textContent = formatUsd(kpi.endingNetWorth);
+    document.getElementById("kpiLiquid").textContent = formatUsd(kpi.liquidNetWorth);
+    document.getElementById("kpiDebt").textContent = formatUsd(kpi.totalDebt);
+    document.getElementById("kpiGoals").textContent = String(kpi.goalsMet || "0 / 0");
+  }
+
   function applyResult(res, elapsedSec) {
     if (!res.ok) {
-      setStatus(res.error || "Simulation returned an error.", true);
+      setStatus(res.error || "Simulation returned an error.", !res.cancelled);
       return;
     }
     if (res.taxYear !== undefined) {
       state.taxYear = Number(res.taxYear);
-      updateFooter();
     }
+    if (Object.prototype.hasOwnProperty.call(res, "taxState")) {
+      state.taxState = res.taxState || null;
+      state.taxStateSource = res.taxStateSource || null;
+    }
+    updateFooter();
     if (res.kpis) {
-      const kpi = res.kpis;
-      document.getElementById("kpiNetWorth").textContent = formatUsd(kpi.endingNetWorth);
-      document.getElementById("kpiLiquid").textContent = formatUsd(kpi.liquidNetWorth);
-      document.getElementById("kpiDebt").textContent = formatUsd(kpi.totalDebt);
-      document.getElementById("kpiGoals").textContent = String(kpi.goalsMet || "0 / 0");
+      state.lastKpis = res.kpis;
+      renderKpis(res.kpis);
     }
     if (res.charts) {
       Object.keys(res.charts).forEach(function (key) {
@@ -1461,7 +1613,171 @@
     });
 
     state.studio.goals = Array.isArray(cfg.goals) ? structuredClone(cfg.goals) : [];
+
+    const tx = cfg.taxes || null;
+    const ss = cfg.social_security || null;
+    const startYear = Number(String(state.studio.start).slice(0, 4)) || 2026;
+    const defYear = (Array.isArray(state.taxYears) && state.taxYears.indexOf(startYear) >= 0) ? startYear : (Array.isArray(state.taxYears) && state.taxYears.length > 0 ? state.taxYears[state.taxYears.length - 1] : 2026);
+    state.studio.taxEnabled = Boolean(tx && tx.enabled);
+    state.studio.taxYear = Number((tx && tx.tax_year) || defYear);
+    state.studio.filingStatus = String((tx && tx.filing_status) || "single");
+    state.studio.stateCode = String((tx && tx.state) || "");
+    state.studio.ssEnabled = Boolean(ss && ss.enabled);
+    state.studio.ssStartDate = String((ss && ss.start_date) || "2050-01-01");
+    state.studio.ssMonthlyBenefit = String(Number((ss && ss.monthly_benefit !== undefined) ? ss.monthly_benefit : 2500));
+    state.studio.rmdEnabled = Boolean(cfg.rmd_enabled);
+    state.studio.birthDate = String(cfg.birth_date || "1960-01-01");
+    state.studio._shownTaxMeta = {
+      taxEnabled: state.studio.taxEnabled,
+      taxYear: state.studio.taxYear,
+      filingStatus: state.studio.filingStatus,
+      stateCode: state.studio.stateCode,
+      ssEnabled: state.studio.ssEnabled,
+      ssStartDate: state.studio.ssStartDate,
+      ssMonthlyBenefit: state.studio.ssMonthlyBenefit,
+      rmdEnabled: state.studio.rmdEnabled,
+      birthDate: state.studio.birthDate
+    };
     renderStudioEditors();
+    renderStudioTaxAndRetirementControls();
+  }
+
+  function renderStatePresetOptions() {
+    const sel = document.getElementById("studio.state_tax_select");
+    if (!sel) return;
+    const current = sel.value || state.studio.stateCode || "";
+    sel.textContent = "";
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = "None / Custom";
+    sel.appendChild(noneOpt);
+    (state.statePresets || []).forEach(function (preset) {
+      const opt = document.createElement("option");
+      opt.value = preset.code;
+      opt.textContent = preset.code + " - " + preset.name;
+      sel.appendChild(opt);
+    });
+    sel.value = current;
+  }
+
+  function renderStudioTaxAndRetirementControls() {
+    const taxEn = document.getElementById("studio.tax_enabled_toggle");
+    const taxYr = document.getElementById("studio.tax_year_select");
+    const filing = document.getElementById("studio.filing_status_select");
+    const stateSel = document.getElementById("studio.state_tax_select");
+    const sourceEl = document.getElementById("studioStateSource");
+    const ssEn = document.getElementById("studio.ss_enabled_toggle");
+    const ssStart = document.getElementById("studio.ss_start_input");
+    const ssBen = document.getElementById("studio.ss_benefit_input");
+    const rmdEn = document.getElementById("studio.rmd_enabled_toggle");
+    const birthIn = document.getElementById("studio.birth_date_input");
+
+    if (taxEn) taxEn.checked = Boolean(state.studio.taxEnabled);
+    if (taxYr) taxYr.value = String(state.studio.taxYear || 2026);
+    if (filing) filing.value = String(state.studio.filingStatus || "single");
+    if (stateSel) stateSel.value = String(state.studio.stateCode || "");
+    if (ssEn) ssEn.checked = Boolean(state.studio.ssEnabled);
+    if (ssStart) ssStart.value = String(state.studio.ssStartDate || "2050-01-01");
+    if (ssBen) ssBen.value = String(state.studio.ssMonthlyBenefit !== undefined ? state.studio.ssMonthlyBenefit : 2500);
+    if (rmdEn) rmdEn.checked = Boolean(state.studio.rmdEnabled);
+    if (birthIn) birthIn.value = String(state.studio.birthDate || "1960-01-01");
+
+    const code = String(state.studio.stateCode || "").toUpperCase();
+    const match = (state.statePresets || []).find(function (p) { return p.code === code; });
+    if (sourceEl) {
+      sourceEl.textContent = match ? (match.code + " (" + match.taxYear + "): " + match.source) : "";
+    }
+  }
+
+  function renderStudioLibrary(items) {
+    state.libraryScenarios = Array.isArray(items) ? items : [];
+    const host = document.getElementById("studioLibraryHost");
+    if (!host) return;
+    host.textContent = "";
+    if (state.libraryScenarios.length === 0) {
+      setHtml(host, "<p class='muted'>No saved scenarios yet. Save your edited scenario to store it on this computer.</p>");
+      return;
+    }
+    const table = document.createElement("table");
+    table.className = "studio-card-table";
+    setHtml(table, "<thead><tr><th scope='col'>Name</th><th scope='col'>Days</th><th scope='col'>Actions</th></tr></thead><tbody></tbody>");
+    const tbody = table.querySelector("tbody");
+    state.libraryScenarios.forEach(function (item) {
+      const tr = document.createElement("tr");
+      const nameTd = document.createElement("td");
+      nameTd.setAttribute("data-label", "Name");
+      nameTd.textContent = String(item.name || item.id);
+      const daysTd = document.createElement("td");
+      daysTd.setAttribute("data-label", "Days");
+      daysTd.textContent = String(item.days || 365);
+      const actTd = document.createElement("td");
+      actTd.setAttribute("data-label", "Actions");
+      const btnBar = document.createElement("div");
+      btnBar.className = "controls-bar";
+
+      const loadBtn = document.createElement("button");
+      loadBtn.type = "button";
+      loadBtn.className = "btn-secondary";
+      loadBtn.textContent = "Load";
+      loadBtn.setAttribute("data-testid", "studio.library_load_" + item.id);
+      loadBtn.addEventListener("click", function () {
+        function doLoadSaved() {
+          if (item.config) {
+            populateStudioFromConfig(item.config);
+            const nameInput = document.getElementById("studio.library_name_input");
+            if (nameInput) nameInput.value = String(item.name || "");
+            setStatus("Loaded saved scenario '" + item.name + "'.", false);
+          }
+        }
+        if (state.studioDirty) {
+          openConfirmDialog("Replace the current Studio scenario? Your edits will be lost.", "Replace", doLoadSaved);
+        } else {
+          doLoadSaved();
+        }
+      });
+
+      const dupBtn = document.createElement("button");
+      dupBtn.type = "button";
+      dupBtn.className = "btn-secondary";
+      dupBtn.textContent = "Duplicate";
+      dupBtn.setAttribute("data-testid", "studio.library_dup_" + item.id);
+      dupBtn.addEventListener("click", async function () {
+        const res = await apiPost("/api/library/duplicate", { id: item.id });
+        if (res.ok) {
+          renderStudioLibrary(res.scenarios || []);
+          setStatus("Duplicated '" + item.name + "'.", false);
+        } else {
+          setStatus(res.error || "Unable to duplicate scenario.", true);
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn-secondary";
+      delBtn.textContent = "Delete";
+      delBtn.setAttribute("data-testid", "studio.library_del_" + item.id);
+      delBtn.addEventListener("click", function () {
+        openConfirmDialog("Delete saved scenario '" + item.name + "'?", "Delete", async function () {
+          const res = await apiPost("/api/library/delete", { id: item.id });
+          if (res.ok) {
+            renderStudioLibrary(res.scenarios || []);
+            setStatus("Deleted saved scenario '" + item.name + "'.", false);
+          } else {
+            setStatus(res.error || "Unable to delete scenario.", true);
+          }
+        });
+      });
+
+      btnBar.appendChild(loadBtn);
+      btnBar.appendChild(dupBtn);
+      btnBar.appendChild(delBtn);
+      actTd.appendChild(btnBar);
+      tr.appendChild(nameTd);
+      tr.appendChild(daysTd);
+      tr.appendChild(actTd);
+      tbody.appendChild(tr);
+    });
+    host.appendChild(table);
   }
 
   function newRowDefaults(section, startVal, row) {
@@ -1654,6 +1970,56 @@
     out.events = state.studio.events.map(function (ev) { return mergeRow("events", ev, startVal, accountsObj); });
     out.policies = state.studio.policies.map(function (pol) { return mergeRow("policies", pol, startVal, accountsObj); });
     if (!state.studioBase) out.goals = state.studio.goals || [];
+
+    const tMeta = state.studio._shownTaxMeta;
+    const taxChanged = !state.studioBase || !tMeta || (
+      Boolean(state.studio.taxEnabled) !== Boolean(tMeta.taxEnabled) ||
+      Number(state.studio.taxYear) !== Number(tMeta.taxYear) ||
+      String(state.studio.filingStatus) !== String(tMeta.filingStatus) ||
+      String(state.studio.stateCode || "") !== String(tMeta.stateCode || "")
+    );
+    if (taxChanged) {
+      const nextTax = out.taxes ? structuredClone(out.taxes) : {};
+      nextTax.enabled = Boolean(state.studio.taxEnabled);
+      nextTax.tax_year = Number(state.studio.taxYear || 2026);
+      nextTax.filing_status = String(state.studio.filingStatus || "single");
+      if (!state.studioBase || !tMeta || String(state.studio.filingStatus) !== String(tMeta.filingStatus) || Number(state.studio.taxYear) !== Number(tMeta.taxYear)) {
+        delete nextTax.federal_brackets;
+        delete nextTax.ltcg_brackets;
+        delete nextTax.ss_wage_base;
+      }
+      if (!state.studioBase || !tMeta || String(state.studio.stateCode || "") !== String(tMeta.stateCode || "") || String(state.studio.filingStatus) !== String(tMeta.filingStatus)) {
+        delete nextTax.state_brackets;
+      }
+      if (state.studio.stateCode) {
+        nextTax.state = String(state.studio.stateCode);
+      } else {
+        delete nextTax.state;
+      }
+      out.taxes = nextTax;
+    }
+
+    const ssChanged = !state.studioBase || !tMeta || (
+      Boolean(state.studio.ssEnabled) !== Boolean(tMeta.ssEnabled) ||
+      String(state.studio.ssStartDate) !== String(tMeta.ssStartDate) ||
+      String(state.studio.ssMonthlyBenefit) !== String(tMeta.ssMonthlyBenefit)
+    );
+    if (ssChanged && (state.studio.ssEnabled || out.social_security)) {
+      const nextSs = out.social_security ? structuredClone(out.social_security) : {};
+      nextSs.enabled = Boolean(state.studio.ssEnabled);
+      nextSs.start_date = String(state.studio.ssStartDate || "2050-01-01");
+      nextSs.monthly_benefit = Number(state.studio.ssMonthlyBenefit || 0);
+      out.social_security = nextSs;
+    }
+
+    const rmdChanged = !state.studioBase || !tMeta || (
+      Boolean(state.studio.rmdEnabled) !== Boolean(tMeta.rmdEnabled) ||
+      String(state.studio.birthDate) !== String(tMeta.birthDate)
+    );
+    if (rmdChanged && (state.studio.rmdEnabled || out.rmd_enabled || out.birth_date)) {
+      out.rmd_enabled = Boolean(state.studio.rmdEnabled);
+      if (state.studio.birthDate) out.birth_date = String(state.studio.birthDate);
+    }
     return out;
   }
 
@@ -1664,7 +2030,17 @@
     state.studio.start = cfg.start;
     state.studio.days = cfg.days;
     state.studio.seed = 42;
+    state.studio.taxEnabled = false;
+    state.studio.taxYear = 2026;
+    state.studio.filingStatus = "single";
+    state.studio.stateCode = "";
+    state.studio.ssEnabled = false;
+    state.studio.ssStartDate = "2050-01-01";
+    state.studio.ssMonthlyBenefit = "2500";
+    state.studio.rmdEnabled = false;
+    state.studio.birthDate = "1960-01-01";
     state.studio._shownMeta = null;
+    state.studio._shownTaxMeta = null;
     state.studio.accounts = [];
     state.studio.paychecks = [];
     state.studio.flows = [];
@@ -1676,6 +2052,7 @@
     const restoreBanner = document.getElementById("studioRestoreBar");
     if (restoreBanner) restoreBanner.hidden = true;
     renderStudioEditors();
+    renderStudioTaxAndRetirementControls();
     apiPost("/api/prefs", { studio: null }).catch(ignoreBackgroundError);
   }
 
@@ -1764,6 +2141,7 @@
     return {
       scenario: document.getElementById("scenario.select").value,
       days: days,
+      realDollars: Boolean(state.realDollars),
       png: false
     };
   }
@@ -1835,19 +2213,34 @@
   async function initApp() {
     let prefs = {};
     try {
-      const [health, prefsResp, scenData] = await Promise.all([
+      const [health, prefsResp, scenData, libData] = await Promise.all([
         apiGet("/api/health").catch(function () { return {}; }),
         apiGet("/api/prefs").catch(function () { return {}; }),
-        apiGet("/api/scenarios")
+        apiGet("/api/scenarios"),
+        apiGet("/api/library").catch(function () { return { scenarios: [] }; })
       ]);
       if (health && health.version) state.version = String(health.version);
       if (health && Array.isArray(health.taxYears)) state.taxYears = health.taxYears;
+      if (health && Array.isArray(health.statePresets)) state.statePresets = health.statePresets;
+      if (health && Array.isArray(health.historicalCrises)) state.historicalCrises = health.historicalCrises;
       if (health && health.mode) state.mode = String(health.mode);
       prefs = (prefsResp && prefsResp.prefs) ? prefsResp.prefs : {};
       state.scenarios = scenData.scenarios || [];
+      renderStatePresetOptions();
+      renderStudioLibrary(libData.scenarios || []);
     } catch (err) {
       throw err;
     }
+
+    state.realDollars = Boolean(prefs.realDollars);
+    state.currencySymbol = String(prefs.currencySymbol || "$");
+    state.numberLocale = String(prefs.numberLocale || "en-US");
+    const realToggle = document.getElementById("sim.real_dollars_toggle");
+    if (realToggle) realToggle.checked = state.realDollars;
+    const symInp = document.getElementById("display.symbol_input");
+    if (symInp) symInp.value = state.currencySymbol;
+    const locSel = document.getElementById("display.locale_select");
+    if (locSel) locSel.value = state.numberLocale;
 
     const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
     const initialTheme = prefs.theme || (prefersLight ? "light" : "dark");
@@ -1963,13 +2356,39 @@
     document.querySelector('[data-testid="sim.run_btn"]').addEventListener("click", async function () {
       const body = currentPayload();
       if (!body) return;
-      const runOut = await withBusy("Running simulation...", function () { return apiPost("/api/simulate", body); });
+      const jobId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : ("sim_" + Date.now());
+      const simBody = Object.assign({}, body, { jobId: jobId });
+      const runOut = await withBusy("Running simulation...", function () { return apiPost("/api/simulate", simBody); }, jobId);
       if (runOut.value.ok) {
         state.lastRequests.dashboard = { url: "/api/simulate", body: body };
         apiPost("/api/prefs", { lastScenario: body.scenario, days: body.days }).catch(ignoreBackgroundError);
       }
       applyResult(runOut.value, runOut.elapsedSec);
     });
+
+    const cancelBtn = document.querySelector('[data-testid="sim.cancel_btn"]');
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", function () {
+        if (!state.activeJobId) return;
+        cancelBtn.disabled = true;
+        apiPost("/api/cancel", { jobId: state.activeJobId }).catch(ignoreBackgroundError);
+      });
+    }
+
+    const realDollarsToggle = document.getElementById("sim.real_dollars_toggle");
+    if (realDollarsToggle) {
+      realDollarsToggle.addEventListener("change", async function () {
+        state.realDollars = Boolean(realDollarsToggle.checked);
+        apiPost("/api/prefs", { realDollars: state.realDollars }).catch(ignoreBackgroundError);
+        const lastDash = state.lastRequests.dashboard;
+        const reqUrl = lastDash ? lastDash.url : "/api/simulate";
+        const baseBody = lastDash ? Object.assign({}, lastDash.body, { realDollars: state.realDollars }) : currentPayload();
+        if (!baseBody) return;
+        const runOut = await withBusy("Updating inflation basis...", function () { return apiPost(reqUrl, baseBody); });
+        if (runOut.value.ok) state.lastRequests.dashboard = { url: reqUrl, body: baseBody };
+        applyResult(runOut.value, runOut.elapsedSec);
+      });
+    }
 
     document.querySelector('[data-testid="sim.montecarlo_btn"]').addEventListener("click", async function () {
       const body = currentPayload();
@@ -2001,10 +2420,90 @@
           if (pollId !== null) window.clearInterval(pollId);
           if (progEl) progEl.hidden = true;
         }
-      });
+      }, jobId);
       if (runOut.value.ok) state.lastRequests.analytics = { url: "/api/montecarlo", body: body };
       applyResult(runOut.value, runOut.elapsedSec);
     });
+
+    const btBtn = document.querySelector('[data-testid="sim.backtest_btn"]');
+    if (btBtn) {
+      btBtn.addEventListener("click", async function () {
+        const body = currentPayload();
+        if (!body) return;
+        const jobId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : ("bt_" + Date.now());
+        const btBody = Object.assign({}, body, { jobId: jobId, stockWeight: 1.0 });
+        const runOut = await withBusy("Running historical backtest...", function () {
+          return apiPost("/api/backtest", btBody);
+        }, jobId);
+        if (runOut.value.ok) state.lastRequests.analytics = { url: "/api/backtest", body: btBody };
+        applyResult(runOut.value, runOut.elapsedSec);
+      });
+    }
+
+    const crisisBtn = document.querySelector('[data-testid="sim.crisis_btn"]');
+    if (crisisBtn) {
+      crisisBtn.addEventListener("click", async function () {
+        const body = currentPayload();
+        if (!body) return;
+        const crisisSel = document.getElementById("sim.crisis_select");
+        const crisisBody = Object.assign({}, body, { crisisType: crisisSel ? crisisSel.value : "2008_gfc" });
+        const runOut = await withBusy("Running historical crisis test...", function () {
+          return apiPost("/api/crisis", crisisBody);
+        });
+        if (!runOut.value.ok) {
+          setStatus(runOut.value.error || "Crisis test failed.", true);
+          return;
+        }
+        setStatus(formatDurationLabel(runOut.value.message, runOut.elapsedSec), false);
+      });
+    }
+
+    const exportHtmlBtn = document.querySelector('[data-testid="sim.export_html_btn"]');
+    if (exportHtmlBtn) {
+      exportHtmlBtn.addEventListener("click", async function () {
+        const lastDash = state.lastRequests.dashboard;
+        const body = lastDash ? Object.assign({}, lastDash.body) : currentPayload();
+        if (!body) return;
+        const runOut = await withBusy("Generating HTML report...", function () { return apiPost("/api/export-html", body); });
+        if (!runOut.value.ok) {
+          setStatus(runOut.value.error || "Unable to export HTML report.", true);
+          return;
+        }
+        const blob = new Blob([runOut.value.html || ""], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = runOut.value.filename || "lifesim_report.html";
+        link.click();
+        URL.revokeObjectURL(url);
+        setStatus("Downloaded " + link.download, false);
+      });
+    }
+
+    const exportSqliteBtn = document.querySelector('[data-testid="sim.export_sqlite_btn"]');
+    if (exportSqliteBtn) {
+      exportSqliteBtn.addEventListener("click", async function () {
+        const lastDash = state.lastRequests.dashboard;
+        const body = lastDash ? Object.assign({}, lastDash.body) : currentPayload();
+        if (!body) return;
+        const runOut = await withBusy("Exporting SQLite database...", function () { return apiPost("/api/export-sqlite", body); });
+        if (!runOut.value.ok || !runOut.value.sqliteBase64) {
+          setStatus(runOut.value.error || "Unable to export SQLite.", true);
+          return;
+        }
+        const binary = window.atob(runOut.value.sqliteBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let idx = 0; idx < binary.length; idx += 1) bytes[idx] = binary.charCodeAt(idx);
+        const blob = new Blob([bytes], { type: "application/x-sqlite3" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = runOut.value.filename || "lifesim_ledger.sqlite";
+        link.click();
+        URL.revokeObjectURL(url);
+        setStatus("Downloaded " + link.download, false);
+      });
+    }
 
     document.querySelector('[data-testid="sim.sensitivity_btn"]').addEventListener("click", async function () {
       const body = currentPayload();
@@ -2076,6 +2575,95 @@
       state.studio.seed = ev.target.value;
       markStudioDirty();
     });
+
+    const taxToggle = document.getElementById("studio.tax_enabled_toggle");
+    if (taxToggle) {
+      taxToggle.addEventListener("change", function () {
+        state.studio.taxEnabled = Boolean(taxToggle.checked);
+        markStudioDirty();
+      });
+    }
+    const taxYearSel = document.getElementById("studio.tax_year_select");
+    if (taxYearSel) {
+      taxYearSel.addEventListener("change", function () {
+        state.studio.taxYear = Number(taxYearSel.value || 2026);
+        state.taxYear = state.studio.taxYear;
+        updateFooter();
+        markStudioDirty();
+      });
+    }
+    const filingSel = document.getElementById("studio.filing_status_select");
+    if (filingSel) {
+      filingSel.addEventListener("change", function () {
+        state.studio.filingStatus = String(filingSel.value || "single");
+        markStudioDirty();
+      });
+    }
+    const stateSel = document.getElementById("studio.state_tax_select");
+    if (stateSel) {
+      stateSel.addEventListener("change", function () {
+        state.studio.stateCode = String(stateSel.value || "");
+        state.taxState = state.studio.stateCode || null;
+        if (state.studio.stateCode) state.studio.taxEnabled = true;
+        renderStudioTaxAndRetirementControls();
+        updateFooter();
+        markStudioDirty();
+      });
+    }
+    const ssToggle = document.getElementById("studio.ss_enabled_toggle");
+    if (ssToggle) {
+      ssToggle.addEventListener("change", function () {
+        state.studio.ssEnabled = Boolean(ssToggle.checked);
+        markStudioDirty();
+      });
+    }
+    const ssStart = document.getElementById("studio.ss_start_input");
+    if (ssStart) {
+      ssStart.addEventListener("input", function () {
+        state.studio.ssStartDate = ssStart.value;
+        markStudioDirty();
+      });
+    }
+    const ssBen = document.getElementById("studio.ss_benefit_input");
+    if (ssBen) {
+      ssBen.addEventListener("input", function () {
+        state.studio.ssMonthlyBenefit = ssBen.value;
+        markStudioDirty();
+      });
+    }
+    const rmdToggle = document.getElementById("studio.rmd_enabled_toggle");
+    if (rmdToggle) {
+      rmdToggle.addEventListener("change", function () {
+        state.studio.rmdEnabled = Boolean(rmdToggle.checked);
+        markStudioDirty();
+      });
+    }
+    const birthIn = document.getElementById("studio.birth_date_input");
+    if (birthIn) {
+      birthIn.addEventListener("input", function () {
+        state.studio.birthDate = birthIn.value;
+        markStudioDirty();
+      });
+    }
+
+    const saveLibBtn = document.querySelector('[data-testid="studio.save_library_btn"]');
+    if (saveLibBtn) {
+      saveLibBtn.addEventListener("click", async function () {
+        const nameInput = document.getElementById("studio.library_name_input");
+        const rawName = nameInput ? nameInput.value.trim() : "";
+        if (!rawName) {
+          setStatus("Enter a scenario name before saving to the library.", true);
+          return;
+        }
+        const res = await apiPost("/api/library/save", { name: rawName, config: buildStudioConfigDict() });
+        if (!res.ok) {
+          setStatus(res.error || "Unable to save scenario.", true);
+          return;
+        }
+        renderStudioLibrary(res.scenarios || []);
+        setStatus("Saved '" + rawName + "' to scenario library.", false);
+      });
+    }
 
     const startFreshBtn = document.querySelector('[data-testid="studio.start_fresh"]');
     if (startFreshBtn) {
@@ -2244,6 +2832,47 @@
       });
       assumptionsDlg.addEventListener("cancel", function () {
         window.setTimeout(function () { assumptionsBtn.focus(); }, 0);
+      });
+    }
+
+    const displayBtn = document.querySelector('[data-testid="header.display_btn"]');
+    const displayDlg = document.getElementById("displayDialog");
+    const displaySave = document.querySelector('[data-testid="display.save_btn"]');
+    const displayCancel = document.querySelector('[data-testid="display.cancel_btn"]');
+    if (displayBtn && displayDlg && displaySave && displayCancel) {
+      displayBtn.addEventListener("click", function () {
+        const symInp = document.getElementById("display.symbol_input");
+        const locSel = document.getElementById("display.locale_select");
+        if (symInp) symInp.value = state.currencySymbol || "$";
+        if (locSel) locSel.value = state.numberLocale || "en-US";
+        displayDlg.showModal();
+      });
+      displayCancel.addEventListener("click", function () {
+        displayDlg.close();
+        displayBtn.focus();
+      });
+      displaySave.addEventListener("click", async function () {
+        const symInp = document.getElementById("display.symbol_input");
+        const locSel = document.getElementById("display.locale_select");
+        const nextSym = (symInp && symInp.value.trim()) ? symInp.value.trim().slice(0, 4) : "$";
+        const nextLoc = locSel ? String(locSel.value || "en-US") : "en-US";
+        const runOut = await withBusy("Updating display format...", async function () {
+          return await apiPost("/api/prefs", { currencySymbol: nextSym, numberLocale: nextLoc }).catch(function () { return { ok: false }; });
+        });
+        const saved = runOut.value;
+        if (!saved.ok) {
+          setStatus(saved.error || "Invalid display format.", true);
+          return;
+        }
+        state.currencySymbol = nextSym;
+        state.numberLocale = nextLoc;
+        displayDlg.close();
+        displayBtn.focus();
+        if (state.lastKpis) renderKpis(state.lastKpis);
+        showChart(state.activeChartKey);
+        renderCompareChart();
+        renderActiveLedger();
+        setStatus("Updated display format to " + nextSym + " (" + nextLoc + ").", false);
       });
     }
 
