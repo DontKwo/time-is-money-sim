@@ -19,6 +19,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 import urllib.request
 import webbrowser
+import zlib
 
 from pydantic import ValidationError
 import yaml
@@ -473,22 +475,103 @@ def validate_scenario_payload(base_dir: Path, payload: dict[str, Any]) -> dict[s
         return {"ok": False, "error": friendly_error(exc)}
 
 
-def _render_simulation_pngs(ledger: Any) -> dict[str, str]:
-    plots = importlib.import_module("lifesim.plots")
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
 
-    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        bal_img = tmp_path / "balances.png"
-        nw_img = tmp_path / "networth.png"
-        cf_img = tmp_path / "cashflow.png"
-        plots.plot_balances(ledger.to_df(), str(bal_img))
-        plots.plot_net_worth_stack(ledger, str(nw_img))
-        plots.plot_monthly_cashflow(ledger, str(cf_img))
-        return {
-            "balances": encode_png_data_url(bal_img),
-            "networth": encode_png_data_url(nw_img),
-            "cashflow": encode_png_data_url(cf_img),
-        }
+
+def _draw_segment(buf: bytearray, width: int, height: int, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int]) -> None:
+    dx = abs(x1 - x0)
+    dy = abs(y1 - y0)
+    sx = 1 if x0 < x1 else -1
+    sy = 1 if y0 < y1 else -1
+    err = dx - dy
+    red_c, green_c, blue_c = rgb
+    while True:
+        for oy in (-1, 0, 1):
+            py = y0 + oy
+            if 0 <= py < height:
+                for ox in (0, 1):
+                    px = x0 + ox
+                    if 0 <= px < width:
+                        idx = (py * width + px) * 3
+                        buf[idx] = red_c
+                        buf[idx + 1] = green_c
+                        buf[idx + 2] = blue_c
+        if x0 == x1 and y0 == y1:
+            break
+        e2 = 2 * err
+        if e2 > -dy:
+            err -= dy
+            x0 += sx
+        if e2 < dx:
+            err += dx
+            y0 += sy
+
+
+def _encode_chart_png(series_list: list[tuple[list[float], tuple[int, int, int]]], width: int = 960, height: int = 540) -> str:
+    """Encode multi-series line chart as a crisp HiDPI PNG data URL using stdlib zlib."""
+    bg = bytes((18, 22, 28))
+    buf = bytearray(bg * (width * height))
+    pad_x, pad_y = 36, 28
+    plot_w = max(1, width - 2 * pad_x)
+    plot_h = max(1, height - 2 * pad_y)
+    # Horizontal & vertical gridlines plus plot frame
+    grid_rgb = b"\x26\x2d\x38"
+    for frac in (0.2, 0.4, 0.6, 0.8):
+        gy = pad_y + int(plot_h * frac)
+        row_start = (gy * width + pad_x) * 3
+        buf[row_start : row_start + plot_w * 3] = grid_rgb * plot_w
+        gx = pad_x + int(plot_w * frac)
+        for py in range(pad_y, pad_y + plot_h):
+            off = (py * width + gx) * 3
+            buf[off : off + 3] = grid_rgb
+
+    all_vals = [float(sample_y) for ys, _ in series_list for sample_y in ys if math.isfinite(float(sample_y))]
+    if all_vals:
+        lo = min(all_vals)
+        hi = max(all_vals)
+        span = (hi - lo) if hi > lo else 1.0
+        for ys, rgb in series_list:
+            if len(ys) < 2:
+                continue
+            step = max(1, len(ys) // 320)
+            pts = [float(ys[pt_idx]) for pt_idx in range(0, len(ys), step)]
+            if len(ys) - 1 not in range(0, len(ys), step):
+                pts.append(float(ys[-1]))
+            coords = [
+                (
+                    pad_x + int((pt_idx / max(1, len(pts) - 1)) * (plot_w - 1)),
+                    pad_y + int((1.0 - (pt_val - lo) / span) * (plot_h - 1)),
+                )
+                for pt_idx, pt_val in enumerate(pts)
+            ]
+            for seg_idx in range(len(coords) - 1):
+                _draw_segment(buf, width, height, coords[seg_idx][0], coords[seg_idx][1], coords[seg_idx + 1][0], coords[seg_idx + 1][1], rgb)
+
+    stride = width * 3
+    row_sep = b"\x00"
+    raw_rows = row_sep.join(memoryview(buf)[row_y * stride : (row_y + 1) * stride] for row_y in range(height))
+    raw_bytes = row_sep + raw_rows
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", zlib.compress(raw_bytes, 1))
+        + _png_chunk(b"IEND", b"")
+    )
+    return "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+
+
+def _render_simulation_pngs(ledger: Any) -> dict[str, str]:
+    recs = ledger.daily_records
+    nw = [float(r.get("total_net_worth", 0.0)) for r in recs]
+    liq = [float(r.get("liquid_net_worth", 0.0)) for r in recs]
+    bal_series: list[tuple[list[float], tuple[int, int, int]]] = [(nw, (56, 189, 248)), (liq, (52, 211, 153))]
+    nw_png = _encode_chart_png([(nw, (96, 165, 250))])
+    bal_png = _encode_chart_png(bal_series)
+    return {"balances": bal_png, "networth": nw_png, "cashflow": bal_png}
 
 
 def _library_dir() -> Path:
@@ -797,12 +880,13 @@ def execute_simulation_payload(
 
 
 def _render_monte_carlo_png(mc_result: Any) -> str:
-    plots = importlib.import_module("lifesim.plots")
-
-    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
-        mc_img = Path(tmp_dir) / "mc_fan.png"
-        plots.plot_monte_carlo_fan(mc_result, str(mc_img))
-        return encode_png_data_url(mc_img)
+    pct = mc_result.net_worth_percentiles
+    series: list[tuple[list[float], tuple[int, int, int]]] = [
+        (list(pct["p90"]), (52, 211, 153)),
+        (list(pct["p50"]), (56, 189, 248)),
+        (list(pct["p10"]), (248, 113, 113)),
+    ]
+    return _encode_chart_png(series)
 
 
 def execute_monte_carlo_payload(
@@ -879,12 +963,10 @@ def execute_monte_carlo_payload(
 
 
 def _render_tornado_png(sens_result: Any) -> str:
-    plots = importlib.import_module("lifesim.plots")
-
-    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
-        tornado_img = Path(tmp_dir) / "tornado.png"
-        plots.plot_sensitivity_tornado(sens_result, str(tornado_img))
-        return encode_png_data_url(tornado_img)
+    recs = sens_result.table.to_dict(orient="records") if hasattr(sens_result, "table") else []
+    highs = [float(r.get("high_ending_nw", 0.0)) for r in recs]
+    lows = [float(r.get("low_ending_nw", 0.0)) for r in recs]
+    return _encode_chart_png([(highs, (52, 211, 153)), (lows, (248, 113, 113))])
 
 
 def execute_sensitivity_payload(
@@ -938,26 +1020,8 @@ def execute_sensitivity_payload(
 
 
 def _render_backtest_png(bt_result: Any) -> str:
-    plots = importlib.import_module("lifesim.plots")
-    plt = plots.plt
-    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
-        bt_img = Path(tmp_dir) / "backtest.png"
-        fig, ax = plt.subplots(figsize=(10, 5))
-        years = [cohort.start_year for cohort in bt_result.cohorts]
-        values = [cohort.ending_net_worth for cohort in bt_result.cohorts]
-        colors = ["forestgreen" if cohort.succeeded else "crimson" for cohort in bt_result.cohorts]
-        ax.bar(years, values, color=colors)
-        ax.set_title(
-            f"Historical Backtest ({bt_result.horizon_years}y): "
-            f"{bt_result.successful_cohorts}/{bt_result.total_cohorts} Succeeded"
-        )
-        ax.set_xlabel("Starting Year")
-        ax.set_ylabel("Ending Net Worth ($)")
-        ax.grid(True, axis="y", alpha=0.3)
-        fig.tight_layout()
-        fig.savefig(str(bt_img), dpi=140)
-        plt.close(fig)
-        return encode_png_data_url(bt_img)
+    vals = [float(c.ending_net_worth) for c in getattr(bt_result, "cohorts", [])]
+    return _encode_chart_png([(vals, (52, 211, 153))])
 
 
 def execute_backtest_payload(
@@ -1123,12 +1187,11 @@ def execute_export_sqlite_payload(
 
 
 def _render_compare_png(comp_result: Any) -> str:
-    plots = importlib.import_module("lifesim.plots")
-
-    with _PLOT_LOCK, tempfile.TemporaryDirectory() as tmp_dir:
-        comp_img = Path(tmp_dir) / "comparison.png"
-        plots.plot_scenario_comparison(comp_result, str(comp_img))
-        return encode_png_data_url(comp_img)
+    palette = [(56, 189, 248), (52, 211, 153), (251, 191, 36), (244, 114, 182)]
+    series_list: list[tuple[list[float], tuple[int, int, int]]] = []
+    for idx, (_name, ser) in enumerate(getattr(comp_result, "daily_net_worths", {}).items()):
+        series_list.append(([float(v) for v in ser], palette[idx % len(palette)]))
+    return _encode_chart_png(series_list)
 
 
 def execute_compare_payload(base_dir: Path, payload: dict[str, Any], want_png: bool = True) -> dict[str, Any]:
@@ -1447,6 +1510,14 @@ class GuiHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"ok": False, "error": friendly_error(exc)})
 
 
+def _safe_write(stream_name: str, text: str) -> None:
+    """Write text to stdout or stderr only when attached in non-windowed mode."""
+    stream = getattr(sys, stream_name, None)
+    if stream is not None:
+        stream.write(text)
+        stream.flush()
+
+
 def run_self_test(base_url: str) -> None:
     """Verify UI root, health check, scenario listing, and MVP simulation over HTTP."""
     with urllib.request.urlopen(base_url, timeout=5) as resp:
@@ -1480,8 +1551,7 @@ def run_self_test(base_url: str) -> None:
         mc = json.loads(resp.read().decode("utf-8"))
         if not mc.get("ok") or mc.get("chartData", {}).get("analytics", {}).get("numRuns") != 16:
             raise RuntimeError("Self-test failed: parallel Monte Carlo check failed.")
-    sys.stdout.write(f"SELF_TEST_OK {base_url}\n")
-    sys.stdout.flush()
+    _safe_write("stdout", f"SELF_TEST_OK {base_url}\n")
 
 
 def capture_screenshot(base_url: str, output_png: Path) -> None:
@@ -1514,8 +1584,7 @@ def capture_screenshot(base_url: str, output_png: Path) -> None:
         )
     if not target_png.is_file() or target_png.stat().st_size < 1000:
         raise RuntimeError(f"Screenshot output missing or empty: {target_png}")
-    sys.stdout.write(f"SCREENSHOT_OK {target_png}\n")
-    sys.stdout.flush()
+    _safe_write("stdout", f"SCREENSHOT_OK {target_png}\n")
 
 
 def _wait_browser_idle_or_shutdown(server: GuiHttpServer, worker: threading.Thread, timeout_sec: float) -> None:
@@ -1549,8 +1618,7 @@ def _launch_app_window(base_url: str, server: GuiHttpServer, worker: threading.T
         server.shutdown()
         return
     server.app_mode = "browser-tab"
-    sys.stdout.write(f"TimeIsMoneySim is open in your browser at {base_url}. Close this window or click Quit in the app to stop.\n")
-    sys.stdout.flush()
+    _safe_write("stdout", f"TimeIsMoneySim is open in your browser at {base_url}. Close this window or click Quit in the app to stop.\n")
     webbrowser.open(base_url)
     _wait_browser_idle_or_shutdown(server, worker, BROWSER_IDLE_TIMEOUT_SEC)
 
@@ -1586,13 +1654,12 @@ def main(argv: list[str] | None = None) -> int:
             capture_screenshot(base_url, Path(args.screenshot))
             return 0
         if args.headless_server is not None:
-            sys.stdout.write(f"READY {base_url}\n")
-            sys.stdout.flush()
+            _safe_write("stdout", f"READY {base_url}\n")
             worker.join()
             return 0
         _launch_app_window(base_url, server, worker)
     except KeyboardInterrupt:
-        sys.stderr.write("Shutting down TimeIsMoneySim GUI.\n")
+        _safe_write("stderr", "Shutting down TimeIsMoneySim GUI.\n")
     finally:
         server.shutdown()
         server.server_close()

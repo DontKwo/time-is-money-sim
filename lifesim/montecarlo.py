@@ -108,25 +108,40 @@ class MonteCarloResult:
     summary_metrics: Dict[str, Any] = field(default_factory=dict)
 
 
+def _extract_mc_arrays(
+    trial_ledger: Any,
+    total_days: int,
+    trial_index: int,
+) -> tuple[list[date], np.ndarray, np.ndarray, float, bool]:
+    recs = trial_ledger.daily_records[:total_days]
+    nw_vals = np.fromiter((float(r["total_net_worth"]) for r in recs), dtype=np.float64, count=len(recs))
+    liquid_vals = np.fromiter((float(r["liquid_net_worth"]) for r in recs), dtype=np.float64, count=len(recs))
+    if recs and "checking" in recs[0]:
+        lowest_checking = float(recs[0]["checking"])
+        ever_overdrawn = False
+        for r in recs:
+            chk = float(r["checking"])
+            if chk < lowest_checking:
+                lowest_checking = chk
+            if chk < 0.0:
+                ever_overdrawn = True
+    else:
+        lowest_checking = 0.0
+        ever_overdrawn = False
+    sim_dates = [r["date"] for r in recs] if trial_index == 0 else []
+    return sim_dates, nw_vals, liquid_vals, lowest_checking, ever_overdrawn
+
+
 def _run_mc_trial_worker(task: Tuple[Dict[str, Any], int, int, bool]) -> Dict[str, Any]:
     """Execute one seeded Monte Carlo trial inside a spawn-safe worker process."""
     scenario_data, trial_index, trial_seed, real_dollars = task
     trial_scenario = ScenarioModel.model_validate(scenario_data)
     trial_scenario.seed = trial_seed
-    trial_ledger = run(trial_scenario)
+    trial_ledger = run(trial_scenario, compute_metrics=False)
     if real_dollars:
         trial_ledger.daily_records = deflate_daily_records(trial_ledger.daily_records, trial_ledger.inflation_indices)
-    daily_df = trial_ledger.daily_df()
-    total_days = trial_scenario.days or len(daily_df)
-    nw_vals = daily_df["total_net_worth"].values[:total_days].astype(np.float64)
-    liquid_vals = daily_df["liquid_net_worth"].values[:total_days].astype(np.float64)
-    if "checking" in daily_df.columns:
-        lowest_checking = float(daily_df["checking"].min())
-        ever_overdrawn = bool((daily_df["checking"] < 0.0).any())
-    else:
-        lowest_checking = 0.0
-        ever_overdrawn = False
-    sim_dates = list(daily_df["date"]) if trial_index == 0 else []
+    total_days = trial_scenario.days or len(trial_ledger.daily_records)
+    sim_dates, nw_vals, liquid_vals, lowest_checking, ever_overdrawn = _extract_mc_arrays(trial_ledger, total_days, trial_index)
     return {
         "trial_index": trial_index,
         "dates": sim_dates,
@@ -188,7 +203,9 @@ def run_monte_carlo(
 
     cpu_budget = max(1, min(os.cpu_count() or 1, num_runs))
     resolved_workers = cpu_budget if workers is None else max(1, min(workers, num_runs))
-    use_parallel = resolved_workers > 1 and num_runs >= 16
+    use_parallel = (workers is not None and resolved_workers > 1 and num_runs >= 16) or (
+        workers is None and resolved_workers > 1 and (num_runs * total_days) >= 120_000
+    )
 
     if use_parallel:
         scenario_data = scenario.model_dump(mode="python")
@@ -244,29 +261,25 @@ def run_monte_carlo(
             if cancel_event is not None and cancel_event.is_set():
                 raise SimulationCancelledError("Monte Carlo simulation cancelled by user.")
             trial_seed = (base_seed + trial_index * 10007) % (2**31)
-            trial_scenario = scenario.model_copy(deep=True)
-            trial_scenario.seed = trial_seed
+            trial_scenario = scenario.model_copy(update={"seed": trial_seed})
 
-            trial_ledger = run(trial_scenario, cancel_event=cancel_event)
+            trial_ledger = run(trial_scenario, cancel_event=cancel_event, compute_metrics=False)
             if real_dollars:
                 trial_ledger.daily_records = deflate_daily_records(
                     trial_ledger.daily_records, trial_ledger.inflation_indices
                 )
-            daily_df = trial_ledger.daily_df()
+            dates_cand, nw_vals, liquid_vals, lowest_chk, ever_overdrawn = _extract_mc_arrays(
+                trial_ledger, total_days, trial_index
+            )
 
             if trial_index == 0:
-                sim_dates = list(daily_df["date"])
+                sim_dates = dates_cand
 
-            nw_matrix[trial_index, :] = daily_df["total_net_worth"].values[:total_days]
-            liquid_matrix[trial_index, :] = daily_df["liquid_net_worth"].values[:total_days]
-
-            if "checking" in daily_df.columns:
-                lowest_checking = float(daily_df["checking"].min())
-                min_checking_runs[trial_index] = lowest_checking
-                if (daily_df["checking"] < 0.0).any():
-                    ever_overdrawn_count += 1
-            else:
-                min_checking_runs[trial_index] = 0.0
+            nw_matrix[trial_index, :] = nw_vals
+            liquid_matrix[trial_index, :] = liquid_vals
+            min_checking_runs[trial_index] = lowest_chk
+            if ever_overdrawn:
+                ever_overdrawn_count += 1
 
             if nw_matrix[trial_index, -1] < 0.0:
                 negative_ending_nw_count += 1
