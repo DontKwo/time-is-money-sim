@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
-          ref: 5605573b3e279441ed69ba5f254563c19167073b
+          ref: 39794340f908eac09a370ee96d55db7fd3cc276e
           path: .toolchain/ai-dev-tools
 
       - name: Install Python Dependencies
@@ -143,23 +143,17 @@ jobs:
 
       - name: Package Windows Standalone Executable and Self-Test
         run: |
-          uv run python -m PyInstaller --noconfirm --clean --onefile --windowed --icon=assets/icon.ico --name TimeIsMoneySim-Windows --hidden-import lifesim.plots --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static;lifesim/gui_static" --add-data "scenarios;scenarios" --add-data "defaults;defaults" --add-data "assets;assets" lifesim/gui.py
+          uv run python -m PyInstaller --noconfirm --clean --onefile --windowed --icon=assets/icon.ico --name TimeIsMoneySim-Windows --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static;lifesim/gui_static" --add-data "scenarios;scenarios" --add-data "defaults;defaults" --add-data "assets/icon.png;assets" --add-data "assets/icon.ico;assets" lifesim/gui.py
           .\build\pyi-dist\TimeIsMoneySim-Windows.exe --self-test | Out-Host
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run python -m PyInstaller --noconfirm --clean --onedir --windowed --icon=assets/icon.ico --name TimeIsMoneySim-Windows-FastStart --hidden-import lifesim.plots --hidden-import lifesim.report --workpath build/pyi-dir-work --distpath build/pyi-dir-dist --add-data "lifesim/gui_static;lifesim/gui_static" --add-data "scenarios;scenarios" --add-data "defaults;defaults" --add-data "assets;assets" lifesim/gui.py
-          .\build\pyi-dir-dist\TimeIsMoneySim-Windows-FastStart\TimeIsMoneySim-Windows-FastStart.exe --self-test | Out-Host
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           mkdir -Force release-assets | Out-Null
           Copy-Item build\pyi-dist\TimeIsMoneySim-Windows.exe release-assets\TimeIsMoneySim-Windows.exe
-          Compress-Archive -Path build\pyi-dir-dist\TimeIsMoneySim-Windows-FastStart -DestinationPath release-assets\TimeIsMoneySim-Windows-FastStart.zip -Force
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v7
         with:
           name: windows-package
-          path: |
-            release-assets/TimeIsMoneySim-Windows.exe
-            release-assets/TimeIsMoneySim-Windows-FastStart.zip
+          path: release-assets/TimeIsMoneySim-Windows.exe
 
   build-macos:
     needs: lint-and-test
@@ -187,7 +181,7 @@ jobs:
 
       - name: Package macOS Bundle and Self-Test
         run: |
-          uv run python -m PyInstaller --noconfirm --clean --windowed --icon=assets/icon.ico --name TimeIsMoneySim --hidden-import lifesim.plots --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets:assets" lifesim/gui.py
+          uv run python -m PyInstaller --noconfirm --clean --windowed --icon=assets/icon.ico --name TimeIsMoneySim --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets/icon.png:assets" --add-data "assets/icon.ico:assets" lifesim/gui.py
           ./build/pyi-dist/TimeIsMoneySim.app/Contents/MacOS/TimeIsMoneySim --self-test
           mkdir -p release-assets
           (cd build/pyi-dist && zip -r ../../release-assets/TimeIsMoneySim-macOS.zip TimeIsMoneySim.app)
@@ -224,7 +218,7 @@ jobs:
 
       - name: Package macOS Intel Bundle and Self-Test
         run: |
-          uv run python -m PyInstaller --noconfirm --clean --windowed --icon=assets/icon.ico --name TimeIsMoneySim --hidden-import lifesim.plots --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets:assets" lifesim/gui.py
+          uv run python -m PyInstaller --noconfirm --clean --windowed --icon=assets/icon.ico --name TimeIsMoneySim --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets/icon.png:assets" --add-data "assets/icon.ico:assets" lifesim/gui.py
           ./build/pyi-dist/TimeIsMoneySim.app/Contents/MacOS/TimeIsMoneySim --self-test
           mkdir -p release-assets
           (cd build/pyi-dist && zip -r ../../release-assets/TimeIsMoneySim-macOS-Intel.zip TimeIsMoneySim.app)
@@ -261,7 +255,7 @@ jobs:
 
       - name: Package Linux Binary and Self-Test
         run: |
-          uv run python -m PyInstaller --noconfirm --clean --onefile --name TimeIsMoneySim-Linux --hidden-import lifesim.plots --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets:assets" lifesim/gui.py
+          uv run python -m PyInstaller --noconfirm --clean --onefile --strip --name TimeIsMoneySim-Linux --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets/icon.png:assets" --add-data "assets/icon.ico:assets" lifesim/gui.py
           chmod +x build/pyi-dist/TimeIsMoneySim-Linux
           ./build/pyi-dist/TimeIsMoneySim-Linux --self-test
           mkdir -p release-assets
@@ -370,7 +364,7 @@ jobs:
 
   release:
     needs: [lint-and-test, test-py312, ui-tests, build-windows, build-macos, build-macos-intel, build-linux, build-android]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
       contents: write
       id-token: write
@@ -379,6 +373,9 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Download Release Artifacts
         uses: actions/download-artifact@v8
@@ -421,6 +418,14 @@ jobs:
         if: hashFiles('CHANGELOG.md', 'docs/CHANGELOG.md') == ''
         run: touch RELEASE_BODY.md
 
+      - name: Tag commit on main
+        if: startsWith(github.ref, 'refs/heads/main')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f "${{ needs.lint-and-test.outputs.tag }}" "${{ github.sha }}"
+          git push -f origin "${{ needs.lint-and-test.outputs.tag }}"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -454,7 +459,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
-          ref: 5605573b3e279441ed69ba5f254563c19167073b
+          ref: 39794340f908eac09a370ee96d55db7fd3cc276e
           path: .toolchain/ai-dev-tools
 
       - name: Capture and Sync Screenshots

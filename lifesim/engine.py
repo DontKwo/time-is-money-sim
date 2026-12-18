@@ -25,7 +25,7 @@ class SimulationCancelledError(Exception):
     """Raised when a simulation run is cancelled via a cancellation event."""
 
 
-def run(scenario: ScenarioModel, cancel_event: Optional[threading.Event] = None) -> Ledger:
+def run(scenario: ScenarioModel, cancel_event: Optional[threading.Event] = None, compute_metrics: bool = True) -> Ledger:
     ledger = Ledger()
     base_seed = scenario.seed if scenario.seed is not None else 42
     macro_rng = derive_rng(base_seed, "macro", "cpi")
@@ -113,5 +113,6 @@ def run(scenario: ScenarioModel, cancel_event: Optional[threading.Event] = None)
             for acc in scenario.accounts:
                 prior_year_balances[acc] = balances.get(acc, 0)
 
-    ledger.goal_results, ledger.metrics = goal_tracker.results, compute_summary(scenario, ledger)
+    ledger.goal_results = goal_tracker.results
+    ledger.metrics = compute_summary(scenario, ledger) if compute_metrics else {}
     return ledger

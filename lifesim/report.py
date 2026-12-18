@@ -1,44 +1,75 @@
+import html
 from typing import Any, Dict
-import io
 import pandas as pd
-import matplotlib.pyplot as plt
 
 from .config import ScenarioModel
 from .ledger import Ledger
 from .analysis import monthly_rollup_df, category_summary_df
 from .theme import REPORT_CSS
 
+
 def _generate_svg_chart(ledger: Ledger) -> str:
-    daily_df = ledger.daily_df()
-    if daily_df.empty:
+    recs = ledger.daily_records
+    if not recs:
         return ""
+    width, height = 820, 320
+    pad_l, pad_r, pad_t, pad_b = 58, 20, 34, 38
+    plot_w = width - pad_l - pad_r
+    plot_h = height - pad_t - pad_b
+    nw_vals = [float(r.get("total_net_worth", 0.0)) for r in recs]
+    liq_vals = [float(r.get("liquid_net_worth", 0.0)) for r in recs]
+    all_vals = nw_vals + liq_vals
+    lo = min(all_vals)
+    hi = max(all_vals)
+    span = (hi - lo) if hi > lo else 1.0
 
-    fig, axis = plt.subplots(figsize=(10, 5))
-    sim_dates = daily_df["date"]
+    def to_points(vals: list[float]) -> str:
+        step = max(1, len(vals) // 240)
+        idxs = list(range(0, len(vals), step))
+        if idxs[-1] != len(vals) - 1:
+            idxs.append(len(vals) - 1)
+        denom = max(1, len(vals) - 1)
+        pts = [
+            f"{pad_l + (idx / denom) * plot_w:.1f},{pad_t + (1.0 - (vals[idx] - lo) / span) * plot_h:.1f}"
+            for idx in idxs
+        ]
+        return " ".join(pts)
 
-    axis.plot(sim_dates, daily_df["total_net_worth"], label="Total Net Worth", color="black", linewidth=2.5)
-    axis.plot(sim_dates, daily_df["liquid_net_worth"], label="Liquid Net Worth", color="blue", linestyle="--")
+    date_index = {str(r["date"]): idx for idx, r in enumerate(recs)}
+    denom_all = max(1, len(recs) - 1)
+    markers = []
+    axis_bottom = pad_t + plot_h
+    axis_right = pad_l + plot_w
+    title_x = width // 2
+    footer_y = height - 10
+    label_y = pad_t + 14
+    for goal_res in ledger.goal_results:
+        if not goal_res.get("achieved"):
+            continue
+        g_idx = date_index.get(str(goal_res.get("achieved_date", "")))
+        if g_idx is None:
+            continue
+        gx = pad_l + (g_idx / denom_all) * plot_w
+        g_label = html.escape(str(goal_res.get("name", "Goal")))
+        markers.append(
+            f'<line x1="{gx:.1f}" y1="{pad_t}" x2="{gx:.1f}" y2="{axis_bottom}" stroke="#16a34a" stroke-dasharray="3,3" stroke-width="1.2"/>'
+            f'<text x="{gx + 4:.1f}" y="{label_y}" fill="#15803d" font-size="11">{g_label}</text>'
+        )
 
-    # Add vertical markers for achieved goals
-    achieved_goals = [goal_result for goal_result in ledger.goal_results if goal_result["achieved"]]
-    for goal in achieved_goals:
-        achieved_date = pd.to_datetime(goal["achieved_date"])
-        axis.axvline(x=achieved_date, color="green", linestyle=":", alpha=0.7)
-        axis.text(achieved_date, axis.get_ylim()[1], goal["name"], rotation=90, va="top", ha="right", color="green", alpha=0.7)
-
-    axis.set_title("Net Worth Over Time")
-    axis.set_xlabel("Date")
-    axis.set_ylabel("Balance ($)")
-    axis.legend()
-    axis.grid(True)
-    plt.xticks(rotation=45)
-    plt.tight_layout()
-
-    svg_buf = io.StringIO()
-    fig.savefig(svg_buf, format='svg')
-    plt.close(fig)
-
-    return svg_buf.getvalue()
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
+        f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+        f'<text x="{title_x}" y="22" text-anchor="middle" font-size="14" font-weight="600" fill="#111827">Net Worth Over Time</text>',
+        f'<line x1="{pad_l}" y1="{pad_t}" x2="{pad_l}" y2="{axis_bottom}" stroke="#d1d5db"/>',
+        f'<line x1="{pad_l}" y1="{axis_bottom}" x2="{axis_right}" y2="{axis_bottom}" stroke="#d1d5db"/>',
+        *markers,
+        f'<polyline fill="none" stroke="#111827" stroke-width="2.4" points="{to_points(nw_vals)}"/>',
+        f'<polyline fill="none" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="5,4" points="{to_points(liq_vals)}"/>',
+        f'<text x="{pad_l}" y="{footer_y}" font-size="11" fill="#4b5563">{html.escape(str(recs[0]["date"]))}</text>',
+        f'<text x="{axis_right}" y="{footer_y}" text-anchor="end" font-size="11" fill="#4b5563">{html.escape(str(recs[-1]["date"]))}</text>',
+        "</svg>",
+    ]
+    return "".join(parts)
 
 
 def generate_html_report(scenario: ScenarioModel, ledger: Ledger, filename: str) -> None:

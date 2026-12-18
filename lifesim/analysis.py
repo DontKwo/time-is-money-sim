@@ -25,25 +25,47 @@ def deflate_daily_records(daily_records: List[Dict[str, Any]], macro_inflation_i
 
 
 def compute_summary(scenario: ScenarioModel, ledger: "Ledger") -> Dict[str, Any]:
-    daily_df = ledger.daily_df()
-    tx_df = ledger.to_df()
+    daily_records = ledger.daily_records
+    records = ledger.records
     summary: Dict[str, Any] = {}
 
-    if not daily_df.empty:
-        start_nw = float(daily_df["total_net_worth"].iloc[0])
-        end_nw = float(daily_df["total_net_worth"].iloc[-1])
-        min_idx = daily_df["total_net_worth"].idxmin()
-        max_idx = daily_df["total_net_worth"].idxmax()
-        min_nw = float(daily_df["total_net_worth"].loc[min_idx])
-        min_nw_date = str(daily_df["date"].loc[min_idx])
-        max_nw = float(daily_df["total_net_worth"].loc[max_idx])
-        max_nw_date = str(daily_df["date"].loc[max_idx])
+    if daily_records:
+        first_rec = daily_records[0]
+        last_rec = daily_records[-1]
+        start_nw = float(first_rec["total_net_worth"])
+        end_nw = float(last_rec["total_net_worth"])
+        min_nw = start_nw
+        min_nw_date = str(first_rec["date"])
+        max_nw = start_nw
+        max_nw_date = min_nw_date
+
+        has_checking = "checking" in first_rec
+        lowest_chk = float(first_rec.get("checking", 0.0))
+        lowest_chk_date = min_nw_date
+        days_overdrawn = 0
+        days_below_500 = 0
+
+        for rec in daily_records:
+            nw_val = float(rec["total_net_worth"])
+            d_str = str(rec["date"])
+            if nw_val < min_nw:
+                min_nw = nw_val
+                min_nw_date = d_str
+            if nw_val > max_nw:
+                max_nw = nw_val
+                max_nw_date = d_str
+            if has_checking:
+                chk_val = float(rec.get("checking", 0.0))
+                if chk_val < lowest_chk:
+                    lowest_chk = chk_val
+                    lowest_chk_date = d_str
+                if chk_val < 0.0:
+                    days_overdrawn += 1
+                elif chk_val < 500.0:
+                    days_below_500 += 1
 
         years_horizon = max(0.001, (scenario.days or 30) / 365.25)
-        if start_nw > 0.0 and end_nw > 0.0:
-            cagr = (end_nw / start_nw) ** (1.0 / years_horizon) - 1.0
-        else:
-            cagr = 0.0
+        cagr = ((end_nw / start_nw) ** (1.0 / years_horizon) - 1.0) if (start_nw > 0.0 and end_nw > 0.0) else 0.0
 
         summary["net_worth"] = {
             "starting": round(start_nw, 2),
@@ -54,21 +76,13 @@ def compute_summary(scenario: ScenarioModel, ledger: "Ledger") -> Dict[str, Any]
             "max_date": max_nw_date,
             "change": round(end_nw - start_nw, 2),
             "cagr": round(cagr, 4),
-            "starting_liquid": round(float(daily_df["liquid_net_worth"].iloc[0]), 2),
-            "ending_liquid": round(float(daily_df["liquid_net_worth"].iloc[-1]), 2),
+            "starting_liquid": round(float(first_rec["liquid_net_worth"]), 2),
+            "ending_liquid": round(float(last_rec["liquid_net_worth"]), 2),
         }
 
-        if "checking" in daily_df.columns:
-            lowest_chk_idx = daily_df["checking"].idxmin()
-            lowest_chk = float(daily_df["checking"].loc[lowest_chk_idx])
-            lowest_chk_date = str(daily_df["date"].loc[lowest_chk_idx])
-            days_overdrawn = int((daily_df["checking"] < 0.0).sum())
-            days_below_500 = int(((daily_df["checking"] >= 0.0) & (daily_df["checking"] < 500.0)).sum())
-        else:
+        if not has_checking:
             lowest_chk = 0.0
             lowest_chk_date = str(scenario.start)
-            days_overdrawn = 0
-            days_below_500 = 0
 
         summary["liquidity"] = {
             "lowest_checking": round(lowest_chk, 2),
@@ -77,14 +91,18 @@ def compute_summary(scenario: ScenarioModel, ledger: "Ledger") -> Dict[str, Any]
             "days_below_500": days_below_500,
         }
 
-    # Transaction aggregates
-    if not tx_df.empty:
-        non_transfers = tx_df[tx_df["tx_kind"] != "transfer"]
-        income_tx = non_transfers[non_transfers["amount"] > 0]
-        expense_tx = non_transfers[non_transfers["amount"] < 0]
-
-        total_income = float(income_tx["amount"].sum())
-        total_spending = abs(float(expense_tx["amount"].sum()))
+    # Transaction aggregates in single pass without DataFrame allocation
+    if records:
+        total_income = 0.0
+        total_spending = 0.0
+        for tx in records:
+            if tx.get("tx_kind") == "transfer":
+                continue
+            amt = float(tx["amount"])
+            if amt > 0.0:
+                total_income += amt
+            elif amt < 0.0:
+                total_spending -= amt
 
         summary["cashflow"] = {
             "total_income": round(total_income, 2),
