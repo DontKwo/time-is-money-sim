@@ -1,7 +1,7 @@
 {
   "run_id": "timeismoneysim_playwright_e2e",
   "framework": "web",
-  "commit": "d7d44f3e6294fc7a6f9305a4fab7e9103a88e070",
+  "commit": "1a7edf4727ca771d95aa3e798e550252e889f067",
   "interactions": [
     {
       "control_id": "scenario.select",
@@ -41,7 +41,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 4,
       "screen_state_id": "dashboard",
-      "source_hash": "b6049bb939cbbbaf"
+      "source_hash": "2c191e6a7936aa81"
     },
     {
       "control_id": "ledger.hide_daily",
@@ -281,7 +281,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 28,
       "screen_state_id": "dashboard",
-      "source_hash": "afe39617b6e8b03b"
+      "source_hash": "7cba01142f80b0fc"
     },
     {
       "control_id": "header.theme_toggle",
@@ -291,7 +291,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 29,
       "screen_state_id": "dashboard",
-      "source_hash": "8773c65ca544f906"
+      "source_hash": "f4334b58edaebb88"
     },
     {
       "control_id": "workspace.studio_tab",
@@ -601,7 +601,7 @@
       "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
       "sequence_number": 60,
       "screen_state_id": "studio",
-      "source_hash": "66a0e49c9f94fac4"
+      "source_hash": "e45924b9a5b5d1e5"
     },
     {
       "control_id": "workspace.compare_tab",

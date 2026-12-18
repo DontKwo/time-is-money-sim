@@ -26,6 +26,10 @@
   --chart-series-5: #f472b6;
   --chart-series-6: #2dd4bf;
   --shadow-color: rgba(0, 0, 0, 0.28);
+  --ui-scrim: rgba(2, 6, 23, 0.68);
+  --motion-frequent: 85ms;
+  --motion-standard: 180ms;
+  --motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --px-1: 1px;
   --px-2: 2px;
   --px-3: 3px;
@@ -79,4 +83,5 @@
   --chart-series-4: #7e22ce;
   --chart-series-5: #be185d;
   --chart-series-6: #0f766e;
+  --ui-scrim: rgba(15, 23, 42, 0.52);
 }
