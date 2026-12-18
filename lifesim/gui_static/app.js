@@ -991,20 +991,54 @@
     return false;
   }
 
+  function setPending(isPending) {
+    document.documentElement.dataset.pending = isPending ? "true" : "false";
+  }
+
   async function apiGet(url) {
-    const resp = await fetch(url, { cache: "no-store" });
-    if (!resp.ok) throw new Error("HTTP " + resp.status);
-    return resp.json();
+    setPending(true);
+    try {
+      const resp = await fetch(url, { cache: "no-store" });
+      if (!resp.ok) {
+        if (window.TimOfflineEngine && resp.status === 404) {
+          return await window.TimOfflineEngine.handleGet(url);
+        }
+        throw new Error("HTTP " + resp.status);
+      }
+      return await resp.json();
+    } catch (err) {
+      if (window.TimOfflineEngine && (!window.location.port || window.location.protocol === "https:")) {
+        return await window.TimOfflineEngine.handleGet(url);
+      }
+      throw err;
+    } finally {
+      setPending(false);
+    }
   }
 
   async function apiPost(url, payload) {
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload || {})
-    });
-    if (!resp.ok) throw new Error("HTTP " + resp.status);
-    return resp.json();
+    setPending(true);
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload || {})
+      });
+      if (!resp.ok) {
+        if (window.TimOfflineEngine && resp.status === 404) {
+          return await window.TimOfflineEngine.handlePost(url, payload);
+        }
+        throw new Error("HTTP " + resp.status);
+      }
+      return await resp.json();
+    } catch (err) {
+      if (window.TimOfflineEngine && (!window.location.port || window.location.protocol === "https:")) {
+        return await window.TimOfflineEngine.handlePost(url, payload);
+      }
+      throw err;
+    } finally {
+      setPending(false);
+    }
   }
 
   function switchWorkspace(targetTab) {
@@ -1357,7 +1391,7 @@
     const accHost = document.getElementById("studioAccountsHost");
     accHost.textContent = "";
     const accTable = document.createElement("table");
-    accTable.className = "studio-card-table";
+    accTable.className = "studio-grid-table";
     const accHeaders = ["Account Name", "Kind", "Balance / Principal ($)", "Annual rate (%)", "Action"];
     setHtml(accTable, "<thead><tr><th scope='col'>Account Name</th><th scope='col'>Kind</th><th scope='col'>Balance / Principal ($)</th><th scope='col'>Annual rate (%)</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const accBody = accTable.querySelector("tbody");
@@ -1386,7 +1420,7 @@
     const payHost = document.getElementById("studioPaychecksHost");
     payHost.textContent = "";
     const payTable = document.createElement("table");
-    payTable.className = "studio-card-table";
+    payTable.className = "studio-grid-table";
     const payHeaders = ["Paycheck Name", "Annual Salary ($)", "Frequency", "401(k) contribution (% of pay)", "Action"];
     setHtml(payTable, "<thead><tr><th scope='col'>Paycheck Name</th><th scope='col'>Annual Salary ($)</th><th scope='col'>Frequency</th><th scope='col'>401(k) contribution (% of pay)</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const payBody = payTable.querySelector("tbody");
@@ -1404,7 +1438,7 @@
     const flowHost = document.getElementById("studioFlowsHost");
     flowHost.textContent = "";
     const flowTable = document.createElement("table");
-    flowTable.className = "studio-card-table";
+    flowTable.className = "studio-grid-table";
     const flowHeaders = ["Flow Name", "Type", "Cadence", "Amount ($)", "From Account", "To Account", "Action"];
     setHtml(flowTable, "<thead><tr><th scope='col'>Flow Name</th><th scope='col'>Type</th><th scope='col'>Cadence</th><th scope='col'>Amount ($)</th><th scope='col'>From Account</th><th scope='col'>To Account</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const flowBody = flowTable.querySelector("tbody");
@@ -1424,7 +1458,7 @@
     const evHost = document.getElementById("studioEventsHost");
     evHost.textContent = "";
     const evTable = document.createElement("table");
-    evTable.className = "studio-card-table";
+    evTable.className = "studio-grid-table";
     const evHeaders = ["Event Name", "Date", "Disable Flows (comma list)", "Enable Flows (comma list)", "Action"];
     setHtml(evTable, "<thead><tr><th scope='col'>Event Name</th><th scope='col'>Date</th><th scope='col'>Disable Flows (comma list)</th><th scope='col'>Enable Flows (comma list)</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const evBody = evTable.querySelector("tbody");
@@ -1442,7 +1476,7 @@
     const polHost = document.getElementById("studioPoliciesHost");
     polHost.textContent = "";
     const polTable = document.createElement("table");
-    polTable.className = "studio-card-table";
+    polTable.className = "studio-grid-table";
     const polHeaders = ["Policy Name", "Kind", "Priority", "From Account", "To / Targets", "Action"];
     setHtml(polTable, "<thead><tr><th scope='col'>Policy Name</th><th scope='col'>Kind</th><th scope='col'>Priority</th><th scope='col'>From Account</th><th scope='col'>To / Targets</th><th scope='col'>Action</th></tr></thead><tbody></tbody>");
     const polBody = polTable.querySelector("tbody");
@@ -1699,7 +1733,7 @@
       return;
     }
     const table = document.createElement("table");
-    table.className = "studio-card-table";
+    table.className = "studio-grid-table";
     setHtml(table, "<thead><tr><th scope='col'>Name</th><th scope='col'>Days</th><th scope='col'>Actions</th></tr></thead><tbody></tbody>");
     const tbody = table.querySelector("tbody");
     state.libraryScenarios.forEach(function (item) {

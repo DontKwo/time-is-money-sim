@@ -6,9 +6,11 @@
 
 **See your money day by day, years ahead, on your own computer.**
 
-[![Release](https://img.shields.io/github/v/release/DontKwo/time-is-money-sim?style=flat-square)](https://github.com/DontKwo/time-is-money-sim/releases/latest) [![CI](https://img.shields.io/github/actions/workflow/status/DontKwo/time-is-money-sim/ci.yml?branch=main&style=flat-square)](https://github.com/DontKwo/time-is-money-sim/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/DontKwo/time-is-money-sim?style=flat-square)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/DontKwo/time-is-money-sim?style=flat-square)](https://github.com/DontKwo/time-is-money-sim/releases/latest) [![CI](https://img.shields.io/github/actions/workflow/status/DontKwo/time-is-money-sim/ci.yml?branch=main&style=flat-square)](https://github.com/DontKwo/time-is-money-sim/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/DontKwo/time-is-money-sim?style=flat-square)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-informational?style=flat-square)
 
-Yearly calculators and spreadsheets hide what happens between paydays. TimeIsMoneySim steps through every calendar day, so paychecks, bills, card statements, loan payments, 401(k) rules and US federal taxes land on the dates they really would. It runs on your computer, keeps your plan in a plain file, and needs no account.
+Yearly calculators and spreadsheets hide what happens between paydays. TimeIsMoneySim steps through every calendar day, so paychecks, bills, card statements, loan payments, 401(k) rules and US federal taxes land on the dates they truly would across Desktop, Android, and Web.
+
+**[Try it live in your browser](https://dontkwo.github.io/time-is-money-sim/)**, nothing to install.
 
 ---
 
@@ -19,6 +21,7 @@ Yearly calculators and spreadsheets hide what happens between paydays. TimeIsMon
 | **Windows** | [TimeIsMoneySim-Windows.exe](https://github.com/DontKwo/time-is-money-sim/releases/latest/download/TimeIsMoneySim-Windows.exe) | [Windows Install Steps](docs/INSTALLATION.md#windows) |
 | **macOS** | [TimeIsMoneySim-macOS.zip](https://github.com/DontKwo/time-is-money-sim/releases/latest/download/TimeIsMoneySim-macOS.zip) | [macOS Install Steps](docs/INSTALLATION.md#macos) |
 | **Linux** | [TimeIsMoneySim-Linux.tar.gz](https://github.com/DontKwo/time-is-money-sim/releases/latest/download/TimeIsMoneySim-Linux.tar.gz) | [Linux Install Steps](docs/INSTALLATION.md#linux) |
+| **Android** | [TimeIsMoneySim-Android.apk](https://github.com/DontKwo/time-is-money-sim/releases/latest/download/TimeIsMoneySim-Android.apk) | [Android APK Guide](docs/APK_INSTALLATION.md) |
 
 Python users can [run it with uv](docs/UV_INSTALLATION.md) instead. Browse release notes on [All Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 
@@ -79,6 +82,7 @@ Checked against each project's own documentation on 2026-12-15.
 ### User Documentation
 - [User Guide](docs/USER_GUIDE.md)
 - [Desktop Installation Guide](docs/INSTALLATION.md)
+- [Android APK Installation Guide](docs/APK_INSTALLATION.md)
 - [Scenario File Reference](docs/CONFIG_REFERENCE.md)
 - [Frequently Asked Questions](docs/FAQ.md)
 

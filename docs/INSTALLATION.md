@@ -34,6 +34,11 @@ Needs Chrome, Chromium, or Edge for the app window. Without one installed, the a
 2. Extract the archive (`tar -xzf TimeIsMoneySim-Linux.tar.gz`).
 3. Ensure executable permissions (`chmod +x TimeIsMoneySim-Linux`) and launch the binary.
 
+### Android & Live Web
+
+- **Android APK**: Download `TimeIsMoneySim-Android.apk` from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest) and follow the [Android APK Installation Guide](APK_INSTALLATION.md).
+- **Live Web App**: Run immediately in any browser at [https://dontkwo.github.io/time-is-money-sim/](https://dontkwo.github.io/time-is-money-sim/). <!-- noqa: 26 -->
+
 ---
 
 ## Verifying a Download

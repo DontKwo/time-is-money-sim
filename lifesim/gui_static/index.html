@@ -4,14 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TimeIsMoneySim</title>
-  <link rel="stylesheet" href="/theme.css" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./theme.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <img src="/icon.png" alt="TimeIsMoneySim Icon" width="32" height="32" />
+        <img src="./icon.png" alt="TimeIsMoneySim Icon" width="32" height="32" />
         <div>
           <h1>TimeIsMoneySim</h1>
           <p class="subtitle">Deterministic daily cashflow, Scenario Studio, Monte Carlo, and comparison modeling</p>
@@ -22,8 +22,13 @@
         <button id="workspace.dashboard_tab" type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panelDashboard" tabindex="0" data-testid="workspace.dashboard_tab">Dashboard</button>
         <button id="workspace.studio_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelStudio" tabindex="-1" data-testid="workspace.studio_tab">Scenario Studio</button>
         <button id="workspace.compare_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelCompare" tabindex="-1" data-testid="workspace.compare_tab">Compare Scenarios</button>
-        <button type="button" class="btn-secondary" data-testid="header.display_btn">Currency</button>
-        <button type="button" class="btn-secondary" data-testid="header.theme_toggle">Light Theme</button>
+        <details open class="more-options-disclosure">
+          <summary>More options</summary>
+          <div class="more-options-row">
+            <button type="button" class="btn-secondary" data-testid="header.display_btn">Currency</button>
+            <button type="button" class="btn-secondary ui-icon-morph" data-testid="header.theme_toggle">Light Theme</button>
+          </div>
+        </details>
       </nav>
     </header>
 
@@ -37,7 +42,7 @@
 
     <main>
     <section id="panelDashboard" class="workspace-panel" role="tabpanel" aria-labelledby="workspace.dashboard_tab">
-      <section class="card controls-bar">
+      <section class="panel-surface controls-bar">
         <label class="control-group" for="scenario.select">
           <span>Scenario</span>
           <select id="scenario.select" data-testid="scenario.select"></select>
@@ -50,7 +55,7 @@
           <input id="sim.real_dollars_toggle" type="checkbox" data-testid="sim.real_dollars_toggle" />
           <span>Today's dollars</span>
         </label>
-        <button type="button" class="btn-primary" data-busy-lock data-testid="sim.run_btn">Run Simulation</button>
+        <button type="button" class="btn-primary ui-pulse-confirm" data-pulse="true" data-busy-lock data-testid="sim.run_btn">Run Simulation</button>
         <button type="button" class="btn-secondary" data-busy-lock data-testid="sim.montecarlo_btn">Monte Carlo</button>
         <button type="button" class="btn-secondary" data-busy-lock data-testid="sim.sensitivity_btn">Sensitivity</button>
         <button type="button" class="btn-secondary" data-busy-lock data-testid="sim.backtest_btn">Backtest</button>
@@ -71,19 +76,19 @@
       </section>
 
       <section class="kpi-grid" aria-label="Simulation Summary Metrics">
-        <article class="kpi-card">
+        <article class="kpi-tile">
           <div class="kpi-label">Ending Net Worth</div>
           <div id="kpiNetWorth" class="kpi-value">--</div>
         </article>
-        <article class="kpi-card">
+        <article class="kpi-tile">
           <div class="kpi-label">Liquid Net Worth</div>
           <div id="kpiLiquid" class="kpi-value">--</div>
         </article>
-        <article class="kpi-card">
+        <article class="kpi-tile">
           <div class="kpi-label">Total Debt</div>
           <div id="kpiDebt" class="kpi-value">--</div>
         </article>
-        <article class="kpi-card">
+        <article class="kpi-tile">
           <div class="kpi-label">Goals Achieved</div>
           <div id="kpiGoals" class="kpi-value">--</div>
         </article>
@@ -97,13 +102,13 @@
         <button id="charts.comparison_tab" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="chartSvgHost" tabindex="-1" data-testid="charts.comparison_tab">Scenario Comparison</button>
       </section>
 
-      <section class="card chart-card">
+      <section class="panel-surface chart-surface">
         <div id="chartSvgHost" class="svg-chart-host" role="tabpanel" hidden></div>
         <img id="chartImage" class="chart-img" alt="Simulation Projection Chart" hidden />
         <p id="chartEmptyState" class="muted">Pick a scenario and click Run.</p>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Transaction Ledger Preview</h2>
           <label class="check-row" for="ledger.hide_daily">
@@ -126,7 +131,7 @@
         <span id="studioUndoText"></span>
         <button type="button" class="btn-secondary" data-testid="studio.undo">Undo</button>
       </div>
-      <section class="card controls-bar">
+      <section class="panel-surface controls-bar">
         <label class="control-group" for="studio.start_input">
           <span>Start Date</span>
           <input id="studio.start_input" type="date" value="2026-01-01" data-testid="studio.start_input" />
@@ -143,10 +148,10 @@
         <button type="button" class="btn-secondary" data-testid="studio.import_yaml_btn">Import YAML</button>
         <input id="studio.yaml_file_input" type="file" accept=".yaml,.yml" class="sr-only-input" data-testid="studio.yaml_file_input" aria-label="Import YAML File" />
         <button type="button" class="btn-secondary" data-testid="studio.download_yaml_btn">Download YAML</button>
-        <button type="button" class="btn-primary" data-busy-lock data-testid="studio.run_custom_btn">Simulate Studio Scenario</button>
+        <button type="button" class="btn-primary ui-pulse-confirm" data-pulse="true" data-busy-lock data-testid="studio.run_custom_btn">Simulate Studio Scenario</button>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Scenario Library</h2>
           <div class="controls-bar">
@@ -162,7 +167,7 @@
         </div>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Taxes, Social Security &amp; RMD</h2>
           <span id="studioStateSource" class="muted" data-testid="studio.state_source"></span>
@@ -217,7 +222,7 @@
         </div>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Accounts</h2>
           <button type="button" class="btn-secondary" data-testid="studio.add_account_btn">Add Account</button>
@@ -225,7 +230,7 @@
         <div id="studioAccountsHost" class="table-wrap"></div>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Paychecks &amp; 401(k)</h2>
           <button type="button" class="btn-secondary" data-testid="studio.add_paycheck_btn">Add Paycheck</button>
@@ -233,7 +238,7 @@
         <div id="studioPaychecksHost" class="table-wrap"></div>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Recurring Cashflows</h2>
           <button type="button" class="btn-secondary" data-testid="studio.add_flow_btn">Add Flow</button>
@@ -241,7 +246,7 @@
         <div id="studioFlowsHost" class="table-wrap"></div>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Life Events &amp; Policies</h2>
           <div class="controls-bar">
@@ -255,7 +260,7 @@
     </section>
 
     <section id="panelCompare" class="workspace-panel" role="tabpanel" aria-labelledby="workspace.compare_tab" hidden>
-      <section class="card">
+      <section class="panel-surface">
         <div class="section-head">
           <h2>Multi-Scenario Comparison</h2>
           <button type="button" class="btn-primary" data-busy-lock data-testid="compare.run_btn">Run Comparison</button>
@@ -267,13 +272,13 @@
         </label>
       </section>
 
-      <section class="card chart-card">
+      <section class="panel-surface chart-surface">
         <div id="compareSvgHost" class="svg-chart-host" hidden></div>
         <img id="compareChartImage" class="chart-img" alt="Scenario Comparison Chart" hidden />
         <p id="compareEmptyState" class="muted">Select two or more scenarios and click Run Comparison to overlay net worth trajectories.</p>
       </section>
 
-      <section class="card">
+      <section class="panel-surface">
         <h2>Comparison Summary Table</h2>
         <div id="compareTableHost" class="table-wrap">
           <p class="muted">No comparison run yet.</p>
@@ -291,7 +296,7 @@
     </footer>
   </div>
 
-  <dialog id="assumptionsDialog" class="app-dialog" aria-labelledby="assumptionsTitle">
+  <dialog id="assumptionsDialog" class="app-dialog ui-focus-scrim ui-mask-reveal" aria-labelledby="assumptionsTitle">
     <h2 id="assumptionsTitle">Assumptions and limits</h2>
     <ul>
       <li>US federal income tax uses IRS tables matching the scenario start year (or newest supported year). State presets cite each state revenue department.</li>
@@ -308,7 +313,7 @@
     </div>
   </dialog>
 
-  <dialog id="displayDialog" class="app-dialog" aria-labelledby="displayTitle">
+  <dialog id="displayDialog" class="app-dialog ui-focus-scrim ui-mask-reveal" aria-labelledby="displayTitle">
     <h2 id="displayTitle">Display Currency &amp; Format</h2>
     <p class="muted">Display-only formatting. Tax brackets and engine rules remain US rules.</p>
     <div class="controls-bar">
@@ -329,11 +334,11 @@
     </div>
     <div class="dialog-actions">
       <button id="display.cancel_btn" type="button" class="btn-secondary" data-testid="display.cancel_btn">Cancel</button>
-      <button id="display.save_btn" type="button" class="btn-primary" data-testid="display.save_btn">Save Format</button>
+      <button id="display.save_btn" type="button" class="btn-primary ui-pulse-confirm" data-pulse="true" data-testid="display.save_btn">Save Format</button>
     </div>
   </dialog>
 
-  <dialog id="confirmDialog" class="app-dialog" aria-labelledby="confirmTitle">
+  <dialog id="confirmDialog" class="app-dialog ui-focus-scrim ui-mask-reveal" aria-labelledby="confirmTitle">
     <h2 id="confirmTitle">Confirm action</h2>
     <p id="confirmMessage">Replace the current Studio scenario? Your edits will be lost.</p>
     <div class="dialog-actions">
@@ -342,6 +347,7 @@
     </div>
   </dialog>
 
-  <script src="/app.js"></script>
+  <script src="./offline_engine.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

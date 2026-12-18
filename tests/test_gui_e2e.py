@@ -60,7 +60,11 @@ def _type(page: Any, control_id: str, value: str, screen: str) -> None:
 
 def _toolchain_root() -> Path | None:
     """Locate an ai-dev-tools checkout for manifest source hashes."""
-    for cand in (os.environ.get("ADT_ROOT", ""), str(Path.home() / "projects" / "ai-dev-tools")):
+    for cand in (
+        os.environ.get("ADT_ROOT", ""),
+        str(REPO_ROOT / ".toolchain" / "ai-dev-tools"),
+        str(Path.home() / "projects" / "ai-dev-tools"),
+    ):
         if cand and (Path(cand) / "scripts" / "ui_engine.py").exists():
             return Path(cand)
     return None
@@ -71,6 +75,7 @@ def _attach_source_hashes() -> bool:
     root = _toolchain_root()
     if root is None:
         return False
+    saved_scripts = {key: sys.modules.pop(key) for key in list(sys.modules) if key == "scripts" or key.startswith("scripts.")}
     sys.path.insert(0, str(root))
     try:
         ui_config = importlib.import_module("scripts.ui_config")
@@ -78,6 +83,9 @@ def _attach_source_hashes() -> bool:
         manifest = ui_engine.build_manifest(REPO_ROOT, ui_config.load_ui_config(REPO_ROOT))
     finally:
         sys.path.remove(str(root))
+        for key in [key for key in sys.modules if key == "scripts" or key.startswith("scripts.")]:
+            sys.modules.pop(key, None)
+        sys.modules.update(saved_scripts)
     hashes = {c.id: c.source_hash for c in manifest.controls}
     for entry in INTERACTIONS:
         digest = hashes.get(entry["control_id"])

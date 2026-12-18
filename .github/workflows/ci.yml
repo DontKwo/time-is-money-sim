@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
-          ref: a783f20d82bc1e4a3b52aee911af5582318b66fd
+          ref: 5605573b3e279441ed69ba5f254563c19167073b
           path: .toolchain/ai-dev-tools
 
       - name: Install Python Dependencies
@@ -273,8 +273,103 @@ jobs:
           name: linux-package
           path: release-assets/TimeIsMoneySim-Linux.tar.gz
 
+  build-android:
+    name: Build Android APK
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+
+      - name: Export Offline Scenarios to Android Assets
+        run: |
+          uv sync --dev
+          uv run python scripts/export_web_presets.py android/app/src/main/assets
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+
+      - name: Build Android Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$HAS_KEYSTORE" = "true" ] && [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release-keystore.jks
+            export ANDROID_KEYSTORE_PATH="release-keystore.jks"
+          fi
+          cd android
+          gradle assembleRelease
+          rm -f app/release-keystore.jks
+          mkdir -p ../build-apk
+          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          cp "$APK_SRC" ../build-apk/TimeIsMoneySim-Android.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-package
+          path: build-apk/TimeIsMoneySim-Android.apk
+          if-no-files-found: error
+
+  deploy-pages:
+    name: Deploy Live Web Simulator to GitHub Pages
+    needs: lint-and-test
+    if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') && github.actor != 'github-actions[bot]'
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+
+      - name: Export Static Web Bundle
+        run: |
+          uv sync --dev
+          uv run python scripts/export_web_presets.py dist-pages
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist-pages
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
   release:
-    needs: [lint-and-test, test-py312, ui-tests, build-windows, build-macos, build-macos-intel, build-linux]
+    needs: [lint-and-test, test-py312, ui-tests, build-windows, build-macos, build-macos-intel, build-linux, build-android]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -359,7 +454,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
-          ref: a783f20d82bc1e4a3b52aee911af5582318b66fd
+          ref: 5605573b3e279441ed69ba5f254563c19167073b
           path: .toolchain/ai-dev-tools
 
       - name: Capture and Sync Screenshots

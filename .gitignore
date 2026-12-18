@@ -3,6 +3,12 @@ __pycache__/
 *.py[cod]
 build/
 dist/
+dist-pages/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/
+android/app/release-keystore.jks
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
