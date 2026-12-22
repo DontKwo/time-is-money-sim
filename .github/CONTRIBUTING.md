@@ -4,19 +4,20 @@ Thanks for helping improve TimeIsMoneySim.
 
 ## Setup
 
-1. Install Python 3.12+ and [`uv`](../docs/UV_INSTALLATION.md).
-2. Clone the repository and sync dependencies:
+1. Install [Rust](https://www.rust-lang.org/tools/install), `wasm-pack`, Node.js 22+, and Python 3.12+ with `uv` (for Playwright UI tests).
+2. Install UI dependencies and build WebAssembly + frontend bundles:
 
 ```bash
-uv sync --dev
+wasm-pack build crates/lifesim-wasm --target web --out-dir ../../target/wasm-pkg
+cd ui && npm install && npm run build
 ```
 
 ## Checks Before Opening a Pull Request
 
-Run tests, browser UI checks, link check, and the strict linter locally:
+Run workspace tests, browser UI checks, link check, and the strict linter locally:
 
 ```bash
-uv run --no-project --python ".venv/Scripts/python.exe" python -m pytest -q --cov=lifesim --cov-fail-under=85
+cargo test --workspace --release
 TIMS_UI=1 uv run --no-project --python ".venv/Scripts/python.exe" python -m pytest -q tests/ui
 ```
 

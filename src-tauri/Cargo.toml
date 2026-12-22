@@ -1,0 +1,19 @@
+[package]
+name = "time-is-money-sim-desktop"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "Native Tauri v2 desktop application for TimeIsMoneySim."
+
+[[bin]]
+name = "time-is-money-sim"
+path = "src/main.rs"
+
+[dependencies]
+adt-tauri-host = { git = "https://github.com/DontKwo/ai-dev-tools.git", tag = "v0.5.0" }
+lifesim-core = { path = "../crates/lifesim-core" }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

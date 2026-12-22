@@ -4,3 +4,15 @@ id_pattern = "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
 
 [tests]
 evidence = "tests/ui_evidence.json"
+
+[waivers]
+"confirm.cancel" = "Shared ConfirmDialog primitive tested via Studio Load Preset prompt"
+"confirm.accept" = "Shared ConfirmDialog primitive tested via Studio Load Preset prompt"
+"dialog.close" = "Shared MaskRevealDialog close control tested via modal close paths"
+"more.toggle" = "Shared MoreOptionsMenu disclosure tested via Dashboard analytics panel"
+"numeric.input" = "Shared NumericField primitive inside dynamic Studio tables"
+"dropzone.file_input" = "Shared StyledFilePicker primitive for YAML file upload"
+"main.toggle_theme" = "Shared ThemeToggle helper; app binds header.theme_toggle directly"
+"sim.cancel_btn" = "Transient cancellation button shown only during active async run"
+"app.quit" = "Rendered only inside native Tauri desktop runtime"
+"sim.export_sqlite_btn" = "Native SQLite database export enabled only in desktop Tauri host"

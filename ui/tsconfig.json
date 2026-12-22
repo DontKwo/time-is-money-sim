@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "baseUrl": ".",
+    "paths": {
+      "@dontkwo/astryx-ui": ["../packages/astryx-ui/src/index.ts"],
+      "@dontkwo/astryx-ui/*": ["../packages/astryx-ui/src/*"],
+      "@lifesim-wasm/*": ["../target/wasm-pkg/*"],
+      "@stylexjs/stylex": ["./node_modules/@stylexjs/stylex"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-dom": ["./node_modules/@types/react-dom"]
+    }
+  },
+  "include": ["src", "../packages/astryx-ui/src"]
+}

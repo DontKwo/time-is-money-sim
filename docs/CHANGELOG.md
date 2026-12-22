@@ -2,12 +2,13 @@
 
 All notable changes to TimeIsMoneySim are documented in this file.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-22
 
 ### Changed
-- **Breaking CLI change**: `lifesim <scenario.yaml>` now prints a console summary and writes `ledger.csv` or `balances.png` only when `--out-ledger` or `--out-plot` is explicitly passed.
-- Monte Carlo simulations now run trials across parallel worker processes with spawn-safe `multiprocessing.freeze_support()` and support mid-run cancellation.
-- Updated default IRS/SSA annual tax tables and limits (`2025` Public Law 119-21 deductions and SALT caps, `2026` IRS Notice 2025-67 / Rev. Proc. 2025-19), added state income tax presets for the ten most populous states, and enabled CPI bracket inflation indexing by default.
+- Rewrote the deterministic daily simulation engine, CLI (`lifesim`), analytics, backtester, and SVG/PNG/SQLite/HTML exporters in pure Rust (`crates/lifesim-core`, `crates/lifesim-cli`) with exact `$0.01` golden parity against all scenarios and 1928-2025 NYU Stern cohorts.
+- Replaced the Python WebView frontend with an Astryx React 19 + StyleX single-page application powered offline by `lifesim-wasm` inside a browser Web Worker (`ui/`).
+- Replaced the PyInstaller host with a compact native Tauri v2 desktop binary (`src-tauri/`, `time-is-money-sim`) supporting `--self-test`, `--headless-server`, and `--screenshot`.
+- Updated `lifesim <scenario.yaml>` CLI output to print a concise console summary and emit CSV, SQLite, HTML, or PNG artifacts only when explicit `--out-*` flags are provided.
 
 ## [0.2.0] - 2026-12-15
 

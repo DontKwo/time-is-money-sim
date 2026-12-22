@@ -2,290 +2,180 @@ name: CI & Release
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
   pull_request:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  security-events: write
+  actions: read
 
 jobs:
-  lint-and-test:
-    runs-on: ubuntu-latest
+  lint:
+    uses: DontKwo/ai-dev-tools/.github/workflows/reusable-lint.yml@main
+
+  build-windows:
+    name: Windows Build & Verification
+    runs-on: windows-latest
     steps:
-      - name: Checkout Time Is Money Sim
-        uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          fetch-depth: 0
-          fetch-tags: true
+          node-version: "22"
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+      - name: Set up Rust stable & wasm32
+        uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.13"
+          targets: wasm32-unknown-unknown
 
-      - name: Checkout ai-dev-tools
-        uses: actions/checkout@v7
-        with:
-          repository: DontKwo/ai-dev-tools
-          ref: 39794340f908eac09a370ee96d55db7fd3cc276e
-          path: .toolchain/ai-dev-tools
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
 
-      - name: Install Python Dependencies
-        run: uv sync --dev
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
 
-      - name: Run Strict Linter and Link Check
-        shell: bash
+      - name: Build WASM worker package
+        run: wasm-pack build crates/lifesim-wasm --target web --out-dir ../../target/wasm-pkg
+
+      - name: Build Astryx frontend
+        working-directory: ui
         run: |
-          if ! uv run --no-project python .toolchain/ai-dev-tools/scripts/ai_linter.py . --level strict --full; then
-            cat .toolchain/ai-dev-tools/scripts/lint_report_*.txt || true
-            exit 1
-          fi
-          uv run --no-project python .toolchain/ai-dev-tools/scripts/link_checker.py .
+          npm ci
+          npm run build
 
-      - name: Run Full Pytest Suite
-        run: uv run python -m pytest -q --cov=lifesim --cov-report=term-missing:skip-covered --cov-fail-under=85
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --release
 
-      - name: Wheel Smoke Test
-        shell: bash
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Verify CLI & Host self-tests
+        shell: pwsh
         run: |
-          uv build --wheel
-          WHL="$GITHUB_WORKSPACE/$(ls dist/*.whl | head -n 1)"
-          cd "$RUNNER_TEMP"
-          uv run --no-project --with "$WHL" python -m lifesim.gui --self-test
+          .\target\release\lifesim.exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\target\release\time-is-money-sim.exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Compute Next SemVer Release Version
-        id: ver
-        shell: python
-        run: |
-          import os, re, subprocess, tomllib
-          subprocess.run(["git", "fetch", "--tags", "--force"], check=False)
-          with open("pyproject.toml", "rb") as fh:
-              declared = tuple(int(x) for x in tomllib.load(fh)["project"]["version"].split("."))
-          ref = os.environ.get("GITHUB_REF", "")
-          if ref.startswith("refs/tags/v"):
-              ver_str = ref[len("refs/tags/v"):]
-          else:
-              raw_tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines()
-              matches = [re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", t.strip()) for t in raw_tags]
-              semvers = [tuple(int(x) for x in m.groups()) for m in matches if m]
-              highest = max(semvers) if semvers else (0, 0, 0)
-              next_ver = declared if declared > highest else (highest[0], highest[1], highest[2] + 1)
-              ver_str = ".".join(str(x) for x in next_ver)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"version={ver_str}\ntag=v{ver_str}\n")
-          print(f"Resolved version v{ver_str}")
-    outputs:
-      version: ${{ steps.ver.outputs.version }}
-      tag: ${{ steps.ver.outputs.tag }}
-
-  test-py312:
-    needs: lint-and-test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-      - name: Setup uv
+      - name: Set up Python & uv
         uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
-      - name: Run Tests on Python 3.12
-        run: |
-          uv sync --dev
-          uv run python -m pytest -q
 
-  ui-tests:
-    needs: lint-and-test
-    runs-on: ubuntu-latest
-    env:
-      TIMS_UI: "1"
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+      - name: Install Playwright Chromium
+        run: uv run --no-project --with playwright playwright install chromium
+
+      - name: Run Playwright UI & theme checks
+        env:
+          TIMS_UI: "1"
+        run: uv run --no-project --with pytest --with playwright pytest tests/ui/test_gui.py -v
+
+      - name: Package Windows binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Copy-Item .\target\release\time-is-money-sim.exe dist-release\TimeIsMoneySim-Windows.exe
+          Copy-Item .\target\release\lifesim.exe dist-release\lifesim-Windows.exe
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
         with:
-          python-version: "3.13"
-      - name: Run Browser Tests
-        run: |
-          uv sync --dev
-          uv run python -m playwright install --with-deps chromium
-          uv run python -m pytest -q tests/ui
-
-  build-windows:
-    needs: lint-and-test
-    runs-on: windows-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.13"
-
-      - name: Install Dependencies and Run Tests
-        run: |
-          uv sync --dev
-          uv run python -m pytest -q
-
-      - name: Stamp Version
-        shell: bash
-        run: |
-          sed -i.bak -E 's/^__version__ = ".*"/__version__ = "${{ needs.lint-and-test.outputs.version }}"/' lifesim/__init__.py
-          rm -f lifesim/__init__.py.bak
-          grep -n "__version__" lifesim/__init__.py
-
-      - name: Package Windows Standalone Executable and Self-Test
-        run: |
-          uv run python -m PyInstaller --noconfirm --clean --onefile --windowed --icon=assets/icon.ico --name TimeIsMoneySim-Windows --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static;lifesim/gui_static" --add-data "scenarios;scenarios" --add-data "defaults;defaults" --add-data "assets/icon.png;assets" --add-data "assets/icon.ico;assets" lifesim/gui.py
-          .\build\pyi-dist\TimeIsMoneySim-Windows.exe --self-test | Out-Host
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          mkdir -Force release-assets | Out-Null
-          Copy-Item build\pyi-dist\TimeIsMoneySim-Windows.exe release-assets\TimeIsMoneySim-Windows.exe
-
-      - name: Upload Windows Artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-package
-          path: release-assets/TimeIsMoneySim-Windows.exe
-
-  build-macos:
-    needs: lint-and-test
-    runs-on: macos-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.13"
-
-      - name: Install Dependencies and Run Tests
-        run: |
-          uv sync --dev
-          uv run python -m pytest -q
-
-      - name: Stamp Version
-        shell: bash
-        run: |
-          sed -i.bak -E 's/^__version__ = ".*"/__version__ = "${{ needs.lint-and-test.outputs.version }}"/' lifesim/__init__.py
-          rm -f lifesim/__init__.py.bak
-          grep -n "__version__" lifesim/__init__.py
-
-      - name: Package macOS Bundle and Self-Test
-        run: |
-          uv run python -m PyInstaller --noconfirm --clean --windowed --icon=assets/icon.ico --name TimeIsMoneySim --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets/icon.png:assets" --add-data "assets/icon.ico:assets" lifesim/gui.py
-          ./build/pyi-dist/TimeIsMoneySim.app/Contents/MacOS/TimeIsMoneySim --self-test
-          mkdir -p release-assets
-          (cd build/pyi-dist && zip -r ../../release-assets/TimeIsMoneySim-macOS.zip TimeIsMoneySim.app)
-
-      - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-package
-          path: release-assets/TimeIsMoneySim-macOS.zip
-
-  build-macos-intel:
-    needs: lint-and-test
-    runs-on: macos-15-intel
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.13"
-
-      - name: Install Dependencies and Run Tests
-        run: |
-          uv sync --dev
-          uv run python -m pytest -q
-
-      - name: Stamp Version
-        shell: bash
-        run: |
-          sed -i.bak -E 's/^__version__ = ".*"/__version__ = "${{ needs.lint-and-test.outputs.version }}"/' lifesim/__init__.py
-          rm -f lifesim/__init__.py.bak
-          grep -n "__version__" lifesim/__init__.py
-
-      - name: Package macOS Intel Bundle and Self-Test
-        run: |
-          uv run python -m PyInstaller --noconfirm --clean --windowed --icon=assets/icon.ico --name TimeIsMoneySim --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets/icon.png:assets" --add-data "assets/icon.ico:assets" lifesim/gui.py
-          ./build/pyi-dist/TimeIsMoneySim.app/Contents/MacOS/TimeIsMoneySim --self-test
-          mkdir -p release-assets
-          (cd build/pyi-dist && zip -r ../../release-assets/TimeIsMoneySim-macOS-Intel.zip TimeIsMoneySim.app)
-
-      - name: Upload macOS Intel Artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-intel-package
-          path: release-assets/TimeIsMoneySim-macOS-Intel.zip
+          name: windows-release
+          path: dist-release/*
 
   build-linux:
-    needs: lint-and-test
+    name: Linux Build & Verification
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+      - name: Install Tauri GTK/WebKitGTK deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          python-version: "3.13"
+          node-version: "22"
 
-      - name: Install Dependencies and Run Tests
-        run: |
-          uv sync --dev
-          uv run python -m pytest -q
-
-      - name: Stamp Version
-        shell: bash
-        run: |
-          sed -i.bak -E 's/^__version__ = ".*"/__version__ = "${{ needs.lint-and-test.outputs.version }}"/' lifesim/__init__.py
-          rm -f lifesim/__init__.py.bak
-          grep -n "__version__" lifesim/__init__.py
-
-      - name: Package Linux Binary and Self-Test
-        run: |
-          uv run python -m PyInstaller --noconfirm --clean --onefile --strip --name TimeIsMoneySim-Linux --exclude-module matplotlib --exclude-module mpl_toolkits --exclude-module PIL --exclude-module tkinter --exclude-module _tkinter --exclude-module unittest --exclude-module pydoc --exclude-module test --exclude-module setuptools --exclude-module pkg_resources --exclude-module pytest --exclude-module _pytest --exclude-module pygments --hidden-import lifesim.report --workpath build/pyi-work --distpath build/pyi-dist --add-data "lifesim/gui_static:lifesim/gui_static" --add-data "scenarios:scenarios" --add-data "defaults:defaults" --add-data "assets/icon.png:assets" --add-data "assets/icon.ico:assets" lifesim/gui.py
-          chmod +x build/pyi-dist/TimeIsMoneySim-Linux
-          ./build/pyi-dist/TimeIsMoneySim-Linux --self-test
-          mkdir -p release-assets
-          tar -czf release-assets/TimeIsMoneySim-Linux.tar.gz -C build/pyi-dist TimeIsMoneySim-Linux
-
-      - name: Upload Linux Artifact
-        uses: actions/upload-artifact@v7
+      - name: Set up Rust stable & wasm32
+        uses: dtolnay/rust-toolchain@stable
         with:
-          name: linux-package
-          path: release-assets/TimeIsMoneySim-Linux.tar.gz
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Build WASM worker package
+        run: wasm-pack build crates/lifesim-wasm --target web --out-dir ../../target/wasm-pkg
+
+      - name: Build Astryx frontend
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --release
+
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Verify Linux binaries & package archives
+        run: |
+          ./target/release/lifesim --self-test
+          ./target/release/time-is-money-sim --self-test
+          mkdir -p dist-release staging
+          cp ./target/release/time-is-money-sim staging/TimeIsMoneySim-Linux
+          cp ./target/release/lifesim staging/lifesim
+          tar -czf dist-release/TimeIsMoneySim-Linux.tar.gz -C staging TimeIsMoneySim-Linux
+          tar -czf dist-release/lifesim-Linux.tar.gz -C staging lifesim
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: dist-release/*.tar.gz
 
   build-android:
     name: Build Android APK
-    needs: lint-and-test
     runs-on: ubuntu-latest
     env:
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          python-version: "3.13"
+          node-version: "22"
 
-      - name: Export Offline Scenarios to Android Assets
+      - name: Set up Rust stable & wasm32
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Build WASM & UI bundle into Android assets
         run: |
-          uv sync --dev
-          uv run python scripts/export_web_presets.py android/app/src/main/assets
+          wasm-pack build crates/lifesim-wasm --target web --out-dir ../../target/wasm-pkg
+          (cd ui && npm ci && npm run build)
+          mkdir -p android/app/src/main/assets
+          cp -r ui/dist/* android/app/src/main/assets/
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -316,163 +206,131 @@ jobs:
           APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           cp "$APK_SRC" ../build-apk/TimeIsMoneySim-Android.apk
 
-      - name: Upload Android APK Artifact
-        uses: actions/upload-artifact@v7
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: android-package
+          name: android-release
           path: build-apk/TimeIsMoneySim-Android.apk
           if-no-files-found: error
 
   deploy-pages:
     name: Deploy Live Web Simulator to GitHub Pages
-    needs: lint-and-test
-    if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') && github.actor != 'github-actions[bot]'
+    needs: [lint, build-windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       pages: write
       id-token: write
       contents: read
-      actions: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          python-version: "3.13"
+          node-version: "22"
 
-      - name: Export Static Web Bundle
+      - name: Set up Rust stable & wasm32
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Build static WASM + UI site
         run: |
-          uv sync --dev
-          uv run python scripts/export_web_presets.py dist-pages
+          wasm-pack build crates/lifesim-wasm --target web --out-dir ../../target/wasm-pkg
+          (cd ui && npm ci && npm run build)
 
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v6
-
-      - name: Upload Pages Artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/configure-pages@v5
         with:
-          path: dist-pages
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ui/dist
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@v4
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["rust", "javascript-typescript", "python"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
 
   release:
-    needs: [lint-and-test, test-py312, ui-tests, build-windows, build-macos, build-macos-intel, build-linux, build-android]
+    name: Publish Multi-Platform Release
+    needs: [lint, build-windows, build-linux, build-android, codeql]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Download Release Artifacts
-        uses: actions/download-artifact@v8
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: windows-release
+          path: dist-release
 
-      - name: Collect Release Assets
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: dist-release
+
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release
+          path: dist-release
+
+      - name: Compute SHA-256 checksums
+        run: (cd dist-release && sha256sum * > SHA256SUMS.txt)
+
+      - name: Determine release tag
+        id: tag
         run: |
-          mkdir -p release-dist
-          find artifacts -type f -exec cp {} release-dist/ \;
-
-      - name: Compute SHA-256 Checksums
-        run: (cd release-dist && sha256sum * > SHA256SUMS.txt)
-
-      - name: Generate SPDX SBOM
-        uses: anchore/sbom-action@v0
-        with:
-          path: .
-          format: spdx-json
-          output-file: release-dist/TimeIsMoneySim-sbom.spdx.json
-
-      - name: Attest Build Provenance
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-path: "release-dist/*"
-
-      - name: Write Release Body
-        if: hashFiles('CHANGELOG.md', 'docs/CHANGELOG.md') != ''
-        run: |
-          python3 - <<'EOF'
-          import pathlib, re
-          src = next(p for p in (pathlib.Path("CHANGELOG.md"), pathlib.Path("docs/CHANGELOG.md")) if p.exists())
-          sections = re.split(r"(?m)^## ", src.read_text(encoding="utf-8"))
-          body = "## " + sections[1].strip() if len(sections) > 1 else ""
-          link = "https://github.com/DontKwo/time-is-money-sim/blob/main/docs/INSTALLATION.md"
-          pathlib.Path("RELEASE_BODY.md").write_text(f"{body}\n\nInstall steps and download verification: {link}\n", encoding="utf-8")
-          EOF
-
-      - name: Empty Release Body Fallback
-        if: hashFiles('CHANGELOG.md', 'docs/CHANGELOG.md') == ''
-        run: touch RELEASE_BODY.md
-
-      - name: Tag commit on main
-        if: startsWith(github.ref, 'refs/heads/main')
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -f "${{ needs.lint-and-test.outputs.tag }}" "${{ github.sha }}"
-          git push -f origin "${{ needs.lint-and-test.outputs.tag }}"
+          VERSION=$(grep '^version =' crates/lifesim-core/Cargo.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "name=v${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.lint-and-test.outputs.tag }}
-          name: TimeIsMoneySim ${{ needs.lint-and-test.outputs.tag }}
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: TimeIsMoneySim ${{ steps.tag.outputs.name }}
           prerelease: false
-          make_latest: "true"
+          make_latest: true
           generate_release_notes: true
-          body_path: RELEASE_BODY.md
-          files: release-dist/*
-
-  update-screenshots:
-    name: Refresh Out-of-Sync Screenshots
-    needs: lint-and-test
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ci]')) || github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-        with:
-          ref: main
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.13"
-
-      - name: Checkout ai-dev-tools
-        uses: actions/checkout@v7
-        with:
-          repository: DontKwo/ai-dev-tools
-          ref: 39794340f908eac09a370ee96d55db7fd3cc276e
-          path: .toolchain/ai-dev-tools
-
-      - name: Capture and Sync Screenshots
-        run: |
-          uv sync --dev
-          uv run --with playwright --with pillow python -m playwright install --with-deps chromium
-          uv run --with playwright --with pillow python scripts/capture_screenshots.py --out-dir /tmp/tm-shots
-          uv run --no-project --with pillow python .toolchain/ai-dev-tools/scripts/capture_screenshots.py --sync-dir /tmp/tm-shots assets/screenshots --threshold 2.0
-          if [ -n "$(git status --porcelain assets/screenshots)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add assets/screenshots
-            git commit -m "chore(screenshots): refresh app screenshots [skip ci]"
-            git pull --rebase origin main || true
-            git push origin HEAD:main
-          fi
+          files: |
+            dist-release/TimeIsMoneySim-Windows.exe
+            dist-release/lifesim-Windows.exe
+            dist-release/TimeIsMoneySim-Linux.tar.gz
+            dist-release/lifesim-Linux.tar.gz
+            dist-release/TimeIsMoneySim-Android.apk
+            dist-release/SHA256SUMS.txt

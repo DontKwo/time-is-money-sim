@@ -4,12 +4,8 @@ TimeIsMoneySim steps through every calendar day in integer cents so paychecks, b
 
 ## 1. First Start
 
-1. Launch TimeIsMoneySim from the standalone executable (see [Desktop Installation Guide](INSTALLATION.md)) or via `lifesim-gui`.
-2. When Edge, Chrome, or Chromium is installed, the app opens a dedicated desktop window. Otherwise, it opens in your default browser and displays a **Quit** button in the footer.
-3. Preferences and your last Scenario Studio session stay on this computer in:
-   - Windows: `%LOCALAPPDATA%\TimeIsMoneySim\prefs.json`
-   - macOS: `~/Library/Application Support/TimeIsMoneySim/prefs.json`
-   - Linux: `~/.config/TimeIsMoneySim/prefs.json`
+1. Launch TimeIsMoneySim from the standalone executable (see [Desktop Installation Guide](INSTALLATION.md)) or open [Live Web](https://dontkwo.github.io/time-is-money-sim/).
+2. Preferences and your last Scenario Studio session stay saved locally in browser storage (`tims.*` keys).
 
 ## 2. Dashboard
 
@@ -34,7 +30,7 @@ TimeIsMoneySim steps through every calendar day in integer cents so paychecks, b
 
 ## 6. Exporting & Hand-Written YAML
 
-- Click **Export CSV** to download `lifesim_ledger.csv` or **Export PNG** to render and download the active high-resolution Matplotlib chart image on demand.
+- Click **Export CSV** to download `lifesim_ledger.csv` or **Export PNG** to render and download the active high-resolution chart image on demand. Desktop builds also support native save dialogs for PNG, standalone HTML reports, and SQLite databases.
 - Click **Download YAML** in Scenario Studio to export your edited scenario, and see [Configuration Reference](CONFIG_REFERENCE.md) for all YAML fields.
 
 ## 7. Command-Line Interface (`lifesim`)
