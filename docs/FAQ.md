@@ -9,24 +9,19 @@ No. It is a calculator for learning and planning. Check important decisions with
 US federal only. The footer shows the tax year in use. State tax is a flat rate or brackets you enter manually.
 
 ### 3. Why did my antivirus or OS flag the download?
-The app is packed into one file with PyInstaller and is not code signed. Some scanners flag that pattern. Verify the SHA-256 checksum in [Desktop Installation Guide](INSTALLATION.md#verifying-a-download) or run from source with `uv` ([Developer uv Installation Guide](UV_INSTALLATION.md)).
+The binary is compiled natively in Rust with Tauri and is not commercially code-signed. Verify the SHA-256 checksum in [Desktop Installation Guide](INSTALLATION.md#verifying-a-download) or build from source with Cargo ([Developer Guide](DEVELOPMENT.md)).
 
-### 4. Why is the first start slow?
-The single-file build unpacks itself on each start. The first image export also builds a Matplotlib font cache once.
+### 4. Does it need Python or the internet?
+No. Desktop and CLI builds are standalone native binaries with embedded defaults and scenarios, and Live Web runs completely offline inside a local browser WebAssembly Worker.
 
 ### 5. Where is my data?
-Scenario YAML files live wherever you save them. Preferences and the last Scenario Studio session stay in your app data folder:
-- Windows: `%LOCALAPPDATA%\TimeIsMoneySim`
-- macOS: `~/Library/Application Support/TimeIsMoneySim`
-- Linux: `~/.config/TimeIsMoneySim`
+Scenario YAML files live wherever you export them. Browser and desktop preferences stay local (`localStorage` on Live Web/Android, WebView storage on Desktop).
 
-Deleting that folder resets saved preferences and Studio session state.
+### 6. Can it backtest against historical markets?
+Yes. Select the historical backtest view in Compare or run `lifesim --backtest <scenario.yaml>` to test every rolling cohort from 1928 through 2025.
 
-### 6. Does it need the internet?
-No. The app makes no network requests. Its window is drawn by the Edge or Chrome already installed on your computer, and that browser's own background activity is outside the app's control.
-
-### 7. Can it backtest against historical markets?
-Not yet. It projects forward with fixed or random returns. Track planned historical market backtesting in [Issue #8](https://github.com/DontKwo/time-is-money-sim/issues/8).
+### 7. What tax years are supported?
+Built-in 2025 and 2026 IRS federal brackets, standard deductions, capital gains thresholds, and SSA wage limits.
 
 ## Related Documentation
 

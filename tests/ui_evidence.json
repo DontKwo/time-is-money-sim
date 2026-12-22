@@ -1,684 +1,650 @@
 {
-  "run_id": "timeismoneysim_playwright_e2e",
+  "run_id": "playwright-1797925518",
   "framework": "web",
-  "commit": "12e3b85d3e130f0d657bdc9c5bf82c96b14b2413",
+  "commit": "640ac77d0d81c6f9606bed9d0c2bd837b8f956c3",
   "interactions": [
+    {
+      "control_id": "header.theme_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 1,
+      "screen_state_id": "dashboard",
+      "source_hash": "b4b7d42c37011968"
+    },
     {
       "control_id": "scenario.select",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 1,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 2,
       "screen_state_id": "dashboard",
-      "source_hash": "395cc4b0961ec24d"
+      "source_hash": "82ce6d03198dfd4e"
     },
     {
-      "control_id": "scenario.days_input",
+      "control_id": "numeric.input",
       "input_kind": "keyboard",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 2,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 3,
       "screen_state_id": "dashboard",
-      "source_hash": "70924b8bf8b7b067"
+      "source_hash": "7b19507288711e5e"
+    },
+    {
+      "control_id": "charts.toggle_series",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 4,
+      "screen_state_id": "dashboard",
+      "source_hash": "fbfdc6e3a639f8cc"
     },
     {
       "control_id": "sim.real_dollars_toggle",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 3,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 5,
       "screen_state_id": "dashboard",
-      "source_hash": "b2cd4dffe3a5b22b"
+      "source_hash": "89400a0d2c70a441"
     },
     {
       "control_id": "sim.run_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 4,
-      "screen_state_id": "dashboard",
-      "source_hash": "2c191e6a7936aa81"
-    },
-    {
-      "control_id": "ledger.hide_daily",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 5,
-      "screen_state_id": "dashboard",
-      "source_hash": "1c34b717d4335123"
-    },
-    {
-      "control_id": "charts.networth_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
       "sequence_number": 6,
-      "screen_state_id": "charts",
-      "source_hash": "fed9a98966a9dc82"
+      "screen_state_id": "dashboard",
+      "source_hash": "f82095435f5d6fba"
     },
     {
-      "control_id": "charts.cashflow_tab",
+      "control_id": "more.toggle",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
       "sequence_number": 7,
-      "screen_state_id": "charts",
-      "source_hash": "e0c9fc2337e711b1"
-    },
-    {
-      "control_id": "charts.balances_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 8,
-      "screen_state_id": "charts",
-      "source_hash": "c24a16c294b129ee"
-    },
-    {
-      "control_id": "charts.analytics_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 9,
-      "screen_state_id": "charts",
-      "source_hash": "a29b803d12d6ddf4"
-    },
-    {
-      "control_id": "charts.comparison_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 10,
-      "screen_state_id": "charts",
-      "source_hash": "caaf3584e8f718e5"
+      "screen_state_id": "dashboard",
+      "source_hash": "c83363f69dc885bf"
     },
     {
       "control_id": "sim.montecarlo_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 11,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 8,
       "screen_state_id": "dashboard",
-      "source_hash": "e5a27964b48d5802"
+      "source_hash": "5737a5e89bcfaa5e"
     },
     {
       "control_id": "sim.sensitivity_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 12,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 9,
       "screen_state_id": "dashboard",
-      "source_hash": "11f8af3095f251f9"
+      "source_hash": "b0f929b421d74392"
     },
     {
       "control_id": "sim.backtest_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 13,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 10,
       "screen_state_id": "dashboard",
-      "source_hash": "68553fb368e61a9a"
+      "source_hash": "cd26009e565c6eef"
     },
     {
       "control_id": "sim.crisis_select",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 14,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 11,
       "screen_state_id": "dashboard",
-      "source_hash": "f07eb1e50ce6e0b2"
+      "source_hash": "3cea448bc6aefe47"
     },
     {
       "control_id": "sim.crisis_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 15,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 12,
       "screen_state_id": "dashboard",
-      "source_hash": "1053aa9b53d2755d"
+      "source_hash": "24fb0589eb0057cb"
     },
     {
       "control_id": "sim.export_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 16,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 13,
       "screen_state_id": "dashboard",
-      "source_hash": "06651a5a8ffc3f77"
+      "source_hash": "42148a1dfc839686"
     },
     {
       "control_id": "sim.export_png_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 17,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 14,
       "screen_state_id": "dashboard",
-      "source_hash": "b5832b5b0f115e01"
+      "source_hash": "38e95ba03edc15bd"
     },
     {
       "control_id": "sim.export_html_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 15,
+      "screen_state_id": "dashboard",
+      "source_hash": "332a43783a871265"
+    },
+    {
+      "control_id": "charts.networth_tab",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 16,
+      "screen_state_id": "dashboard",
+      "source_hash": "36ad17bfad5328c9"
+    },
+    {
+      "control_id": "charts.cashflow_tab",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 17,
+      "screen_state_id": "dashboard",
+      "source_hash": "d3e473473646fe19"
+    },
+    {
+      "control_id": "charts.analytics_tab",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
       "sequence_number": 18,
       "screen_state_id": "dashboard",
-      "source_hash": "e14a3e6c8d45ee82"
+      "source_hash": "f63436ecbe2d99c6"
     },
     {
-      "control_id": "sim.export_sqlite_btn",
+      "control_id": "charts.comparison_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
       "sequence_number": 19,
       "screen_state_id": "dashboard",
-      "source_hash": "f65a20bbd67414e2"
+      "source_hash": "d3f888820f30a9ec"
     },
     {
-      "control_id": "scenario.days_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 20,
-      "screen_state_id": "dashboard",
-      "source_hash": "70924b8bf8b7b067"
-    },
-    {
-      "control_id": "sim.cancel_btn",
+      "control_id": "charts.balances_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 21,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 20,
       "screen_state_id": "dashboard",
-      "source_hash": "4b49ef0543d965e9"
+      "source_hash": "22f4e9d7ead1489c"
     },
     {
-      "control_id": "scenario.days_input",
-      "input_kind": "keyboard",
+      "control_id": "ledger.hide_daily",
+      "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 22,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 21,
       "screen_state_id": "dashboard",
-      "source_hash": "70924b8bf8b7b067"
+      "source_hash": "97f574988eb6ec6f"
     },
     {
       "control_id": "header.display_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 23,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 22,
       "screen_state_id": "dashboard",
-      "source_hash": "ccec76f4b0daa52a"
+      "source_hash": "65b5bc8da23dc7d1"
     },
     {
       "control_id": "display.symbol_input",
       "input_kind": "keyboard",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 24,
-      "screen_state_id": "dashboard",
-      "source_hash": "d8eec3d0ef256910"
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 23,
+      "screen_state_id": "display",
+      "source_hash": "cbc1fdbbe7fb61cc"
     },
     {
       "control_id": "display.locale_select",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 25,
-      "screen_state_id": "dashboard",
-      "source_hash": "87bba8bf90fdb2e2"
-    },
-    {
-      "control_id": "display.cancel_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 26,
-      "screen_state_id": "dashboard",
-      "source_hash": "ac1c599af016ce09"
-    },
-    {
-      "control_id": "header.display_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 27,
-      "screen_state_id": "dashboard",
-      "source_hash": "ccec76f4b0daa52a"
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 24,
+      "screen_state_id": "display",
+      "source_hash": "18b6e88ec520afed"
     },
     {
       "control_id": "display.save_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 28,
-      "screen_state_id": "dashboard",
-      "source_hash": "7cba01142f80b0fc"
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 25,
+      "screen_state_id": "display",
+      "source_hash": "60147f1f9f45d328"
     },
     {
-      "control_id": "header.theme_toggle",
+      "control_id": "display.cancel_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 29,
-      "screen_state_id": "dashboard",
-      "source_hash": "f4334b58edaebb88"
-    },
-    {
-      "control_id": "workspace.studio_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 30,
-      "screen_state_id": "studio",
-      "source_hash": "7deed5890d6b05ce"
-    },
-    {
-      "control_id": "studio.load_preset_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 31,
-      "screen_state_id": "studio",
-      "source_hash": "fa6c730160692afc"
-    },
-    {
-      "control_id": "studio.days_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 32,
-      "screen_state_id": "studio",
-      "source_hash": "6c0ef672c8d81475"
-    },
-    {
-      "control_id": "studio.seed_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 33,
-      "screen_state_id": "studio",
-      "source_hash": "1332dc2c2e471228"
-    },
-    {
-      "control_id": "studio.start_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 34,
-      "screen_state_id": "studio",
-      "source_hash": "6e9bfdba840eecda"
-    },
-    {
-      "control_id": "studio.tax_enabled_toggle",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 35,
-      "screen_state_id": "studio",
-      "source_hash": "1723eb0e7eb80bd2"
-    },
-    {
-      "control_id": "studio.tax_year_select",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 36,
-      "screen_state_id": "studio",
-      "source_hash": "e5722de6bb070592"
-    },
-    {
-      "control_id": "studio.filing_status_select",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 37,
-      "screen_state_id": "studio",
-      "source_hash": "adc31a56922a7cf4"
-    },
-    {
-      "control_id": "studio.state_tax_select",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 38,
-      "screen_state_id": "studio",
-      "source_hash": "d585b602385942db"
-    },
-    {
-      "control_id": "studio.ss_enabled_toggle",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 39,
-      "screen_state_id": "studio",
-      "source_hash": "a2adc1aa39fe0342"
-    },
-    {
-      "control_id": "studio.ss_start_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 40,
-      "screen_state_id": "studio",
-      "source_hash": "6aced8785bb56154"
-    },
-    {
-      "control_id": "studio.ss_benefit_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 41,
-      "screen_state_id": "studio",
-      "source_hash": "0add342ef4d73bb9"
-    },
-    {
-      "control_id": "studio.rmd_enabled_toggle",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 42,
-      "screen_state_id": "studio",
-      "source_hash": "c3fc39fffc3c9764"
-    },
-    {
-      "control_id": "studio.birth_date_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 43,
-      "screen_state_id": "studio",
-      "source_hash": "4f343dc04292a48c"
-    },
-    {
-      "control_id": "studio.library_name_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 44,
-      "screen_state_id": "studio",
-      "source_hash": "973753711174809a"
-    },
-    {
-      "control_id": "studio.save_library_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 45,
-      "screen_state_id": "studio",
-      "source_hash": "27c0efe0c6bbd1b4"
-    },
-    {
-      "control_id": "studio.confirm_cancel",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 46,
-      "screen_state_id": "studio",
-      "source_hash": "10f83dd428a28ace"
-    },
-    {
-      "control_id": "studio.add_account_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 47,
-      "screen_state_id": "studio",
-      "source_hash": "00e28912fb9b153d"
-    },
-    {
-      "control_id": "studio.add_flow_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 48,
-      "screen_state_id": "studio",
-      "source_hash": "a717290feb4ac4b6"
-    },
-    {
-      "control_id": "studio.add_paycheck_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 49,
-      "screen_state_id": "studio",
-      "source_hash": "13643f7c198dc2fe"
-    },
-    {
-      "control_id": "studio.add_event_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 50,
-      "screen_state_id": "studio",
-      "source_hash": "2a2fdcbd112ba74b"
-    },
-    {
-      "control_id": "studio.add_policy_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 51,
-      "screen_state_id": "studio",
-      "source_hash": "2a28f4e1fc23b87a"
-    },
-    {
-      "control_id": "studio.undo",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 52,
-      "screen_state_id": "studio",
-      "source_hash": "8c7d63b7928850f0"
-    },
-    {
-      "control_id": "workspace.studio_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 53,
-      "screen_state_id": "studio",
-      "source_hash": "7deed5890d6b05ce"
-    },
-    {
-      "control_id": "studio.start_fresh",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 54,
-      "screen_state_id": "studio",
-      "source_hash": "5a4ec481c4472d02"
-    },
-    {
-      "control_id": "studio.confirm_ok",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 55,
-      "screen_state_id": "studio",
-      "source_hash": "d157a4094d480e50"
-    },
-    {
-      "control_id": "studio.load_preset_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 56,
-      "screen_state_id": "studio",
-      "source_hash": "fa6c730160692afc"
-    },
-    {
-      "control_id": "studio.download_yaml_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 57,
-      "screen_state_id": "studio",
-      "source_hash": "39be6f2ae6d94f01"
-    },
-    {
-      "control_id": "studio.import_yaml_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 58,
-      "screen_state_id": "studio",
-      "source_hash": "132b6474aa01a5a2"
-    },
-    {
-      "control_id": "studio.yaml_file_input",
-      "input_kind": "keyboard",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 59,
-      "screen_state_id": "studio",
-      "source_hash": "2bdb84dc8c379cf5"
-    },
-    {
-      "control_id": "studio.run_custom_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 60,
-      "screen_state_id": "studio",
-      "source_hash": "e45924b9a5b5d1e5"
-    },
-    {
-      "control_id": "workspace.compare_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 61,
-      "screen_state_id": "compare",
-      "source_hash": "0d396c0e11abbade"
-    },
-    {
-      "control_id": "compare.include_studio_toggle",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 62,
-      "screen_state_id": "compare",
-      "source_hash": "388edb23178b1c1e"
-    },
-    {
-      "control_id": "compare.run_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 63,
-      "screen_state_id": "compare",
-      "source_hash": "e671bff314df2cb5"
-    },
-    {
-      "control_id": "workspace.dashboard_tab",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 64,
-      "screen_state_id": "dashboard",
-      "source_hash": "03c7ea6ca8de4b27"
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 26,
+      "screen_state_id": "display",
+      "source_hash": "e059084ce1c004af"
     },
     {
       "control_id": "app.assumptions",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 65,
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 27,
       "screen_state_id": "dashboard",
-      "source_hash": "87fff1686ced7ffb"
+      "source_hash": "ff34757ea34ac49b"
     },
     {
       "control_id": "app.assumptions_close",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 66,
-      "screen_state_id": "dashboard",
-      "source_hash": "774983012353ef55"
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 28,
+      "screen_state_id": "assumptions",
+      "source_hash": "0ff14742da2d2175"
     },
     {
-      "control_id": "app.quit",
+      "control_id": "workspace.studio_tab",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/test_gui_e2e.py::test_every_control_with_real_input",
-      "sequence_number": 67,
-      "screen_state_id": "footer",
-      "source_hash": "8117f67fff98024d"
-    }
-  ],
-  "cases": [
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 29,
+      "screen_state_id": "studio",
+      "source_hash": "258aae9c4173f300"
+    },
     {
-      "name": "every_control_with_real_input",
-      "status": "passed"
+      "control_id": "studio.start_input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 30,
+      "screen_state_id": "studio",
+      "source_hash": "c63fdaf9ae893ef9"
+    },
+    {
+      "control_id": "numeric.input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 31,
+      "screen_state_id": "studio",
+      "source_hash": "7b19507288711e5e"
+    },
+    {
+      "control_id": "numeric.input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 32,
+      "screen_state_id": "studio",
+      "source_hash": "7b19507288711e5e"
+    },
+    {
+      "control_id": "studio.library_name_input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 33,
+      "screen_state_id": "studio",
+      "source_hash": "1c0f06bebb60f21b"
+    },
+    {
+      "control_id": "studio.save_library_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 34,
+      "screen_state_id": "studio",
+      "source_hash": "58a247a70ba39fd8"
+    },
+    {
+      "control_id": "studio.library_load_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 35,
+      "screen_state_id": "studio",
+      "source_hash": "fad9f57755b9bd3b"
+    },
+    {
+      "control_id": "studio.library_delete_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 36,
+      "screen_state_id": "studio",
+      "source_hash": "3f034bf6cb12a787"
+    },
+    {
+      "control_id": "studio.undo",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 37,
+      "screen_state_id": "studio",
+      "source_hash": "910c231a43994e9c"
+    },
+    {
+      "control_id": "studio.load_preset_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 38,
+      "screen_state_id": "studio",
+      "source_hash": "f60cc34aa69523f2"
+    },
+    {
+      "control_id": "confirm.cancel",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 39,
+      "screen_state_id": "confirm",
+      "source_hash": "549b26a63a87fc79"
+    },
+    {
+      "control_id": "confirm.accept",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 40,
+      "screen_state_id": "confirm",
+      "source_hash": "059b447d812e3265"
+    },
+    {
+      "control_id": "studio.tax_enabled_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 41,
+      "screen_state_id": "studio",
+      "source_hash": "e8f4b66608bafb01"
+    },
+    {
+      "control_id": "studio.tax_year_select",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 42,
+      "screen_state_id": "studio",
+      "source_hash": "493f05ae61f63b7d"
+    },
+    {
+      "control_id": "studio.filing_status_select",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 43,
+      "screen_state_id": "studio",
+      "source_hash": "fb7fda5735347225"
+    },
+    {
+      "control_id": "studio.state_tax_select",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 44,
+      "screen_state_id": "studio",
+      "source_hash": "05a9b1d58a2bc65c"
+    },
+    {
+      "control_id": "studio.ss_enabled_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 45,
+      "screen_state_id": "studio",
+      "source_hash": "a242be0989ac505b"
+    },
+    {
+      "control_id": "numeric.input",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 46,
+      "screen_state_id": "studio",
+      "source_hash": "7b19507288711e5e"
+    },
+    {
+      "control_id": "studio.rmd_enabled_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 47,
+      "screen_state_id": "studio",
+      "source_hash": "415c6acbb26adbdd"
+    },
+    {
+      "control_id": "studio.account_kind_select",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 48,
+      "screen_state_id": "studio",
+      "source_hash": "9491fdae45826be1"
+    },
+    {
+      "control_id": "studio.paycheck_enable_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 49,
+      "screen_state_id": "studio",
+      "source_hash": "ce17718a45721e8e"
+    },
+    {
+      "control_id": "studio.flow_enable_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 50,
+      "screen_state_id": "studio",
+      "source_hash": "01280c032232fa0b"
+    },
+    {
+      "control_id": "studio.add_account_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 51,
+      "screen_state_id": "studio",
+      "source_hash": "52b9981fb46c13e5"
+    },
+    {
+      "control_id": "studio.add_paycheck_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 52,
+      "screen_state_id": "studio",
+      "source_hash": "85e84f2f0ae95f24"
+    },
+    {
+      "control_id": "studio.add_flow_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 53,
+      "screen_state_id": "studio",
+      "source_hash": "aa4c7eaa60d2ecae"
+    },
+    {
+      "control_id": "studio.add_event_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 54,
+      "screen_state_id": "studio",
+      "source_hash": "0b4b27b161dfd39d"
+    },
+    {
+      "control_id": "studio.add_policy_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 55,
+      "screen_state_id": "studio",
+      "source_hash": "c983f4f29f82230f"
+    },
+    {
+      "control_id": "studio.download_yaml_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 56,
+      "screen_state_id": "studio",
+      "source_hash": "22adfbaf4b6a986d"
+    },
+    {
+      "control_id": "studio.start_fresh",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 57,
+      "screen_state_id": "studio",
+      "source_hash": "45fc711fb3a1ea7c"
+    },
+    {
+      "control_id": "studio.run_custom_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 58,
+      "screen_state_id": "studio",
+      "source_hash": "0cc3c2b7218d443b"
+    },
+    {
+      "control_id": "workspace.compare_tab",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 59,
+      "screen_state_id": "compare",
+      "source_hash": "be39f814d56d02ea"
+    },
+    {
+      "control_id": "compare.scenario_checkbox",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 60,
+      "screen_state_id": "compare",
+      "source_hash": "96e0de3b0c58f3a5"
+    },
+    {
+      "control_id": "compare.include_studio_toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 61,
+      "screen_state_id": "compare",
+      "source_hash": "e9a86d1affe6884c"
+    },
+    {
+      "control_id": "compare.run_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 62,
+      "screen_state_id": "compare",
+      "source_hash": "1735c254e5265b07"
+    },
+    {
+      "control_id": "workspace.dashboard_tab",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_full_ui_matrix_and_controls",
+      "sequence_number": 63,
+      "screen_state_id": "dashboard",
+      "source_hash": "dd43ca7fe1dc17ea"
     }
   ],
-  "layout_findings": []
+  "screenshots": [
+    "01_dashboard_dark.png",
+    "02_dashboard_light.png",
+    "03_studio_dark.png",
+    "04_compare_dark.png",
+    "05_mobile_dark.png",
+    "06_mobile_light.png",
+    "07_wide_dark.png",
+    "08_tablet_dark.png",
+    "hero.png"
+  ],
+  "consoleErrors": 0,
+  "pageErrors": 0
 }

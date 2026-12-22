@@ -1,0 +1,16 @@
+[package]
+name = "lifesim-cli"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "Fast standalone CLI for TimeIsMoneySim scenarios, Monte Carlo, backtesting, and exports."
+
+[[bin]]
+name = "lifesim"
+path = "src/main.rs"
+
+[dependencies]
+glob = "0.3"
+indexmap = "2"
+lifesim-core = { path = "../lifesim-core" }
+serde_json = "1"

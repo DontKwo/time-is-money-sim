@@ -4,6 +4,10 @@ __pycache__/
 build/
 dist/
 dist-pages/
+dist-release/
+target/
+ui/node_modules/
+ui/dist/
 android/.gradle/
 android/build/
 android/app/build/
@@ -12,6 +16,7 @@ android/app/release-keystore.jks
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
 .lint_cache.json
 lint_report*.txt
 .orchestrator_state.json

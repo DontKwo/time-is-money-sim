@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lifesim-core",
+    "crates/lifesim-cli",
+    "crates/lifesim-wasm",
+    "src-tauri",
+]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

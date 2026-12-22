@@ -1,6 +1,6 @@
 # Desktop Installation Guide
 
-Install and run TimeIsMoneySim without Python or command-line tools.
+Install and run TimeIsMoneySim without a toolchain or browser setup.
 
 ---
 
@@ -8,7 +8,7 @@ Install and run TimeIsMoneySim without Python or command-line tools.
 
 ### Windows
 
-1. Download `TimeIsMoneySim-Windows.exe` (single portable file) or `TimeIsMoneySim-Windows-FastStart.zip` (unzipped folder build for faster cold start) from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
+1. Download `TimeIsMoneySim-Windows.exe` (single portable desktop app) or `lifesim-Windows.exe` (standalone CLI) from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 2. Double-click `TimeIsMoneySim-Windows.exe` to open the desktop application.
 3. If **Microsoft Defender SmartScreen** displays *"Windows protected your PC"*:
    - Click **More info**.
@@ -17,22 +17,15 @@ Install and run TimeIsMoneySim without Python or command-line tools.
 
 ### macOS
 
-Built natively for both Apple Silicon (`TimeIsMoneySim-macOS.zip`) and Intel x86_64 Macs (`TimeIsMoneySim-macOS-Intel.zip`).
-
-1. Download `TimeIsMoneySim-macOS.zip` (Apple Silicon) or `TimeIsMoneySim-macOS-Intel.zip` (Intel Mac) from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
-2. Unzip the archive and drag **`TimeIsMoneySim.app`** into **Applications**.
-3. On macOS Sonoma and Sequoia, approve independently published apps in **System Settings**:
-   - Double-click **`TimeIsMoneySim`** once so macOS registers the blocked prompt, then click **OK** (or **Done**).
-   - Open **System Settings** -> **Privacy & Security** -> **Security** -> click **Open Anyway** and confirm with your password or Touch ID.
-4. Developer Terminal Alternative: run `xattr -cr /Applications/TimeIsMoneySim.app`, then launch normally.
+Prebuilt macOS downloads are not published. On macOS, compile and launch natively from source using Cargo and Node.js by following the [Developer Guide](DEVELOPMENT.md).
 
 ### Linux
 
-Needs Chrome, Chromium, or Edge for the app window. Without one installed, the app opens in your default browser and displays a **Quit** button in the footer.
+Requires WebKitGTK 4.1 on desktop Linux (`libwebkit2gtk-4.1-0`).
 
-1. Download `TimeIsMoneySim-Linux.tar.gz` from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
+1. Download `TimeIsMoneySim-Linux.tar.gz` (desktop app) or `lifesim-Linux.tar.gz` (standalone CLI) from [Latest Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 2. Extract the archive (`tar -xzf TimeIsMoneySim-Linux.tar.gz`).
-3. Ensure executable permissions (`chmod +x TimeIsMoneySim-Linux`) and launch the binary.
+3. Ensure executable permissions (`chmod +x time-is-money-sim`) and launch the binary.
 
 ### Android & Live Web
 
@@ -43,7 +36,7 @@ Needs Chrome, Chromium, or Edge for the app window. Without one installed, the a
 
 ## Verifying a Download
 
-Every release includes `SHA256SUMS.txt` and `TimeIsMoneySim-sbom.spdx.json`. Check the SHA-256 hash before launching an executable:
+Every release includes `SHA256SUMS.txt`. Check the SHA-256 hash before launching an executable:
 
 ```powershell
 Get-FileHash TimeIsMoneySim-Windows.exe -Algorithm SHA256
@@ -53,17 +46,13 @@ Get-FileHash TimeIsMoneySim-Windows.exe -Algorithm SHA256
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-```bash
-shasum -a 256 TimeIsMoneySim-macOS.zip
-```
-
 ---
 
 ## Safety & Authenticity Warning
 
 - **Official `main` Releases Only**: Download TimeIsMoneySim exclusively from [DontKwo/time-is-money-sim Releases](https://github.com/DontKwo/time-is-money-sim/releases/latest).
 - **Fork Warning**: Never download builds from forked repositories unless you have verified the source code yourself and know they do not contain malware. Only official `main` releases are maintained by the author, and I make no promises.
-- **Bypassing Security Prompts**: Because independent open-source executables do not carry paid commercial signing certificates, Windows and macOS will warn that the app is unrecognized or potentially unsafe. Bypassing these warnings is strictly at your own discretion, and the software is provided "AS IS" with zero liability.
+- **Bypassing Security Prompts**: Because independent open-source executables do not carry paid commercial signing certificates, Windows SmartScreen may warn that the app is unrecognized or potentially unsafe. Bypassing these warnings is strictly at your own discretion, and the software is provided "AS IS" with zero liability.
 
 ---
 

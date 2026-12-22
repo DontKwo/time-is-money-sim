@@ -2,18 +2,21 @@
 
 ## Architecture & Invariants
 
-TimeIsMoneySim (`lifesim`) is a deterministic, daily-tick personal finance simulation engine with a WebView desktop application (`lifesim/gui.py`):
+TimeIsMoneySim (`lifesim`) pairs a deterministic personal finance engine (`crates/lifesim-core`) with CLI, WebAssembly Worker, Astryx React 19 + StyleX UI, Tauri v2 desktop binary, and Android APK hosts.
 
-- **Acyclic Module Graph**: `rng` -> `config` -> `macro` / `schedule` / `amounts` -> `accounts` / `taxes` / `payroll` / `policies` / `events` / `goals` -> `ledger` -> `steps` -> `engine` -> `analysis` / `montecarlo` / `compare` / `sensitivity` / `plots` -> `cli` / `gui`.
-- **Integer-Cent Accounting**: All currency balances, transactions, loan principals, limits, and YTD accumulators are stored as `int` cents (`$100.00 -> 10000`). Asset accounts carry positive balances when funded; liability accounts (`credit_card`, `loan`, `mortgage`, `student_loan`, `auto_loan`) hold negative balances when debt is owed so total financial net worth equals `sum(balances.values())`.
-- **Daily Order of Operations**: Each simulated calendar date advances through the 12 ordered functions in `lifesim/steps.py` (`step_1_macro_rollover` through `step_12_snapshot_and_goals`), processing inflows before expenses and automated waterfall transfers to avoid false overdrafts.
-- **RNG Stream Isolation**: Every random generator uses `derive_rng(base_seed, namespace, name)` backed by SHA-256 so adding or toggling one flow or event never shifts draws on another stream.
-- Desktop GUI (`lifesim/gui.py`): Stdlib loopback HTTP server serving the Scenario Studio and Analytics UI, rendering live Matplotlib charts cleanly and supporting `--self-test` and `--screenshot`.
+| Layer | Purpose |
+| :--- | :--- |
+| Acyclic Core (`crates/lifesim-core/src/`) | `rng` feeds `types`, `validation`, `macro_model`, `schedule`, and `amounts`. Subsystems (`accounts`, `tax_tables`, `taxes`, `real_estate`, `debt`, `insurance`, `rmd`, `social_security`, `payroll`, `policies`, `events`, `goals`) drive `ledger`, `engine`, `analytics`, `charts`, `export`, and `api`. |
+| Integer-Cent Accounting | Monetary balances, transactions, loan principals, limits, and YTD accumulators use `i64` cents (`$100.00 -> 10000`). Asset accounts store positive balances and liabilities store negative balances so total net worth equals the sum of balances. |
+| Daily Simulation Loop | `crates/lifesim-core/src/engine.rs` steps date by date, processing inflows, payroll, taxes, expenses, policies, and events in fixed order to prevent false overdrafts. |
+| RNG Stream Isolation | Random draws derive independent `ChaCha8Rng` streams via SHA-256 digests so toggling one flow leaves unrelated streams intact. |
+| Native & Web Hosts | `crates/lifesim-cli` builds `lifesim`. `crates/lifesim-wasm` runs inside `ui/src/simWorker.ts`. `src-tauri` builds `time-is-money-sim` with `--self-test`, `--headless-server`, and `--screenshot`. |
 
 ## Rules & Commands
 
-- Annotate every function signature (parameters and return type) and keep comments concise (<= 2 lines).
-- Run tests with `uv run --no-project --python ".venv/Scripts/python.exe" python -m pytest`.
+- Annotate every function signature (parameters and return type) and keep comments concise (`<= 2` lines).
+- Verify Rust core/CLI/host with `cargo test --workspace --release` and build UI with `npm run build` in `ui/`.
+- Verify UI tests with `TIMS_UI=1 uv run --no-project --python ".venv/Scripts/python.exe" python -m pytest -q tests/ui`.
 - Run strict linter (`uv run --no-project python ../ai-dev-tools/scripts/ai_linter.py . --level strict --full`) and `link_checker.py .` before committing.
 
 ## Related Documentation
