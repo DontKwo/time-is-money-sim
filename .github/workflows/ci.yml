@@ -320,7 +320,7 @@ jobs:
           echo "name=v${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: TimeIsMoneySim ${{ steps.tag.outputs.name }}
