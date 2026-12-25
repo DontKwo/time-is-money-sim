@@ -9,6 +9,10 @@ description = "Native Tauri v2 desktop application for TimeIsMoneySim."
 name = "time-is-money-sim"
 path = "src/main.rs"
 
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 adt-tauri-host = { git = "https://github.com/DontKwo/ai-dev-tools.git", tag = "v0.5.0" }
 lifesim-core = { path = "../crates/lifesim-core" }
