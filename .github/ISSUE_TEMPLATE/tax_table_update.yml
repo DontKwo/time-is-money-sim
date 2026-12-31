@@ -1,0 +1,40 @@
+name: Tax table update
+description: A tax figure in the app is out of date or wrong
+title: "Tax table: "
+labels: ["tax-data"]
+body:
+  - type: input
+    id: year
+    attributes:
+      label: Tax year
+      placeholder: "2027"
+    validations:
+      required: true
+  - type: dropdown
+    id: item
+    attributes:
+      label: Which figure
+      options:
+        - Income tax brackets
+        - Capital gains thresholds
+        - Standard deduction
+        - State and local tax deduction cap
+        - Social Security wage base
+        - 401(k) or HSA limit
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: values
+    attributes:
+      label: Correct values
+      description: Filing status and amounts.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Official source
+      description: Link to the IRS or SSA publication. Figures from other sites are not accepted.
+    validations:
+      required: true

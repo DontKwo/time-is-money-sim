@@ -1,0 +1,370 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    uses: DontKwo/ai-dev-tools/.github/workflows/reusable-lint.yml@main
+
+  wasm:
+    name: Build WASM & Astryx UI Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Set up Rust stable & wasm32
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Build WASM worker and Astryx frontend
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: |
+          wasm-pack build crates/lifesim-wasm --target web --out-dir ../../target/wasm-pkg
+          (cd ui && npm ci && npm run build)
+
+      - name: Upload WASM & UI dist artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-assets
+          path: |
+            target/wasm-pkg
+            ui/dist
+          if-no-files-found: error
+
+  build-windows:
+    name: Windows Build & Verification
+    needs: [wasm]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download WASM & UI dist
+        uses: actions/download-artifact@v8
+        with:
+          name: web-assets
+          path: .
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Run Rust workspace tests
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo build --workspace --release --bins
+
+      - name: Verify CLI & Host self-tests
+        shell: pwsh
+        run: |
+          .\target\release\lifesim.exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\target\release\time-is-money-sim.exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Set up Python & uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: pw-windows-chromium
+
+      - name: Install Playwright Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: uv run --no-project --with playwright playwright install chromium
+
+      - name: Run Playwright UI & theme checks
+        run: uv run --no-project --with pytest --with playwright pytest tests/ui/test_gui.py -v
+
+      - name: Package Windows binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Copy-Item .\target\release\time-is-money-sim.exe dist-release\TimeIsMoneySim-Windows.exe
+          Copy-Item .\target\release\lifesim.exe dist-release\lifesim-Windows.exe
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-release
+          path: dist-release/*
+
+  build-linux:
+    name: Linux Build & Verification
+    needs: [wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download WASM & UI dist
+        uses: actions/download-artifact@v8
+        with:
+          name: web-assets
+          path: .
+
+      - name: Install Linux Tauri GTK/WebKitGTK deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Run Rust workspace tests
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo build --workspace --release --bins
+
+      - name: Verify Linux binaries & package archives
+        run: |
+          ./target/release/lifesim --self-test
+          ./target/release/time-is-money-sim --self-test
+          mkdir -p dist-release staging
+          cp ./target/release/time-is-money-sim staging/TimeIsMoneySim-Linux
+          cp ./target/release/lifesim staging/lifesim
+          cp scripts/install-tarball.sh staging/install.sh
+          chmod +x staging/TimeIsMoneySim-Linux staging/lifesim staging/install.sh
+          tar -czf dist-release/TimeIsMoneySim-Linux.tar.gz -C staging TimeIsMoneySim-Linux install.sh
+          tar -czf dist-release/lifesim-Linux.tar.gz -C staging lifesim install.sh
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-release
+          path: dist-release/*.tar.gz
+
+  build-android:
+    name: Build Android APK
+    needs: [wasm]
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download WASM & UI dist
+        uses: actions/download-artifact@v8
+        with:
+          name: web-assets
+          path: .
+
+      - name: Copy UI bundle into Android assets
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -r ui/dist/* android/app/src/main/assets/
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.9.4"
+
+      - name: Build Android Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$HAS_KEYSTORE" = "true" ] && [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release-keystore.jks
+            export ANDROID_KEYSTORE_PATH="release-keystore.jks"
+          fi
+          cd android
+          gradle assembleRelease
+          rm -f app/release-keystore.jks
+          mkdir -p ../build-apk
+          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          cp "$APK_SRC" ../build-apk/TimeIsMoneySim-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-release
+          path: build-apk/TimeIsMoneySim-Android.apk
+          if-no-files-found: error
+
+  deploy-pages:
+    name: Deploy Live Web Simulator to GitHub Pages
+    needs: [wasm]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download WASM & UI dist
+        uses: actions/download-artifact@v8
+        with:
+          name: web-assets
+          path: .
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ui/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["rust", "javascript-typescript", "python"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  release:
+    name: Publish Multi-Platform Release
+    needs: [lint, build-windows, build-linux, build-android, codeql]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-release
+          path: dist-release
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-release
+          path: dist-release
+
+      - name: Download Android artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: android-release
+          path: dist-release
+
+      - name: Compute SHA-256 checksums
+        run: (cd dist-release && sha256sum * > SHA256SUMS.txt)
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          VERSION=$(grep '^version =' crates/lifesim-core/Cargo.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "name=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: TimeIsMoneySim ${{ steps.tag.outputs.name }}
+          prerelease: false
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            dist-release/TimeIsMoneySim-Windows.exe
+            dist-release/lifesim-Windows.exe
+            dist-release/TimeIsMoneySim-Linux.tar.gz
+            dist-release/lifesim-Linux.tar.gz
+            dist-release/TimeIsMoneySim-Android.apk
+            dist-release/SHA256SUMS.txt

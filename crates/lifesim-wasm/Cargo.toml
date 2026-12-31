@@ -1,0 +1,17 @@
+[package]
+name = "lifesim-wasm"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "WebAssembly bindings exposing lifesim-core simulation engines to Web and Android WebView."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-sign-ext", "--enable-mutable-globals"]
+
+[dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+lifesim-core = { path = "../lifesim-core" }
+wasm-bindgen = "0.2"
